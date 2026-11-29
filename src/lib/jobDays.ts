@@ -211,3 +211,109 @@ export function scheduleSummary(dates: unknown, workWeekends = false): {
     paused: runs.reduce((s, r) => s + (r.pausedDays ?? 0), 0),
   }
 }
+
+/** What one scheduled day is, within the run it belongs to. */
+export interface DayMark {
+  /** 1-based run this day is in, and how many runs the job has in all. */
+  run: number
+  runs: number
+  /** First or last day of its own run — not of the job. */
+  runStart: boolean
+  runEnd: boolean
+  /** The job's very first and very last scheduled day. */
+  jobStart: boolean
+  jobEnd: boolean
+  /** Working days the job was paused before this run, on its first day. */
+  pausedBefore: number | null
+  /** Working days the job pauses after this run, on its last day. */
+  pausedAfter: number | null
+}
+
+/**
+ * Every scheduled day, told what it is.
+ *
+ * The calendar marked the job's first day and its last day and nothing else,
+ * which on a job that stops reads as one continuous run from March to April
+ * with the five weeks in between simply blank. The pause is the thing worth
+ * seeing on a calendar — it is the gap you are trying to fill — so each run
+ * gets its own start and end, and the day work stops carries how long for.
+ */
+export function dayMarks(dates: unknown, workWeekends = false): Map<string, DayMark> {
+  const runs = stretches(dates, workWeekends)
+  const marks = new Map<string, DayMark>()
+  const list = [...new Set(scheduleFields(dates).scheduled_dates)]
+
+  runs.forEach((r, i) => {
+    const next = runs[i + 1]
+    for (const d of list) {
+      if (d < r.from || d > r.to) continue
+      marks.set(d, {
+        run: i + 1,
+        runs: runs.length,
+        runStart: d === r.from,
+        runEnd: d === r.to,
+        jobStart: i === 0 && d === r.from,
+        jobEnd: i === runs.length - 1 && d === r.to,
+        pausedBefore: d === r.from ? r.pausedDays : null,
+        pausedAfter: d === r.to ? (next?.pausedDays ?? null) : null,
+      })
+    }
+  })
+  return marks
+}
+
+/**
+ * The same shape of work, moved to a new start date.
+ *
+ * A job pushed back a week does not become a different job: three days, a
+ * fortnight off, four more days is still that, a week later. Shifting by the
+ * calendar offset and re-landing each day on a working day keeps the shape,
+ * where recomputing from the start date would flatten the pause out of it.
+ */
+export function shiftTo(existing: unknown, newStart: string, workWeekends = false): string[] {
+  const list = clean(existing)
+  const start = normaliseDate(newStart)
+  if (!list.length || !start) return list
+
+  const offset = daysApart(list[0], start)
+  if (offset === 0) return list
+  const out = new Set<string>()
+  for (const d of list) {
+    const moved = addDays(d, offset)
+    out.add(isWorkDay(moved, workWeekends) ? moved : nextWorkDay(moved, workWeekends))
+  }
+  return [...out].sort()
+}
+
+/** Whole calendar days from one date to another, signed. */
+function daysApart(from: string, to: string): number {
+  const a = Date.parse(`${from}T00:00:00`), b = Date.parse(`${to}T00:00:00`)
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0
+  return Math.round((b - a) / 86400000)
+}
+
+/**
+ * The same schedule grown or trimmed to a given number of days on site.
+ *
+ * Days are added after the last one and taken off the end, so the pauses
+ * already recorded survive. Saying "it is eight days, not seven" about a job
+ * that stopped in the middle means one more day at the end — not that the
+ * pause never happened.
+ */
+export function resizeTo(existing: unknown, days: number, workWeekends = false): string[] {
+  const list = clean(existing)
+  const want = Math.floor(Number(days))
+  if (!Number.isFinite(want) || want < 0) return list
+  if (want === 0) return []
+  if (!list.length) return []
+  if (want === list.length) return list
+  if (want < list.length) return list.slice(0, want)
+
+  const out = [...list]
+  let d = out[out.length - 1]
+  while (out.length < want && out.length < MAX_STRETCH_DAYS) {
+    d = nextWorkDay(d, workWeekends)
+    out.push(d)
+  }
+  return out
+}

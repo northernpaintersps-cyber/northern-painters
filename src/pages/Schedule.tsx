@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, selectAll } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth'
 import { fmtCurrency, getJobScheduledDates, deriveScheduledDates, normaliseDate, crewLabel } from '@/lib/utils'
+import { shiftTo, resizeTo, scheduleFields, stretches } from '@/lib/jobDays'
 import { Loader2, CalendarPlus, CalendarDays, Info } from 'lucide-react'
 import { invalidateTable } from '../lib/queryKeys'
 import { SyncedInput } from '@/components/ui/SyncedInput'
@@ -35,7 +36,22 @@ function useQuickEdit() {
     mutationFn: async ({ job, field, value }: { job: Row; field: string; value: any }) => {
       const patch: Row = { [field]: value, updated_at: new Date().toISOString() }
       if (field === 'sched_start' || field === 'est_days') {
-        patch.scheduled_dates = deriveScheduledDates({ ...job, ...patch })
+        // A job that has stopped and started again cannot be rebuilt from a
+        // start date and a day count — doing that flattened every pause it
+        // had, and one keystroke in this grid was enough to lose them. So a
+        // job with gaps is moved or resized instead: a new start date shifts
+        // the whole shape, and a new day count adds to or trims from the end.
+        const current = getJobScheduledDates(job)
+        const gapped = stretches(current).length > 1
+        const dates = !gapped
+          ? deriveScheduledDates({ ...job, ...patch })
+          : field === 'sched_start'
+            ? (value ? shiftTo(current, value) : current)
+            : resizeTo(current, Number(value))
+        Object.assign(patch, scheduleFields(dates))
+        // The field the user typed in is what they typed in, even where the
+        // derived figures disagree — an est_days of 0 leaves no days at all.
+        patch[field] = value
       }
       const { error } = await (supabase.from('np_jobs') as any)
         .update(patch).eq('id', job.id).eq('user_id', user!.id)
