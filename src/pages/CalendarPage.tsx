@@ -11,6 +11,7 @@ import { ChevronLeft, ChevronRight, Plus, Loader2, Trash2, X, CloudOff, CloudSun
 import { Link } from 'react-router-dom'
 import { invalidateTable } from '@/lib/queryKeys'
 import { onCalendar, isDoneJob, calendarDates } from '@/lib/calendarJobs'
+import { dayMarks } from '@/lib/jobDays'
 import { useWeather, isWet } from '@/lib/weather'
 import WeatherBadge from '@/components/WeatherBadge'
 import { ExposureIcon } from '@/components/ExposureMark'
@@ -176,11 +177,25 @@ export default function CalendarPage() {
     jobs.filter(onCalendar).forEach(j => {
       const done = isDoneJob(j)
       const dates = calendarDates(j, todayStr)
-      dates.forEach((d, i) => {
-        const isFirst = i === 0, isLast = i === dates.length - 1
+      // Marked per run, not per job. A job that stops for five weeks used to
+      // show ▶ in March and ⏹ in April with nothing in between to say it had
+      // ever paused — and the pause is exactly what you are looking at a
+      // calendar to find.
+      const marks = dayMarks(dates)
+      dates.forEach(d => {
+        const mk = marks.get(d)
         const color = done ? JOB_DONE_COLOR
           : j.status === 'In Progress' ? JOB_ACTIVE_COLOR : JOB_SCHEDULED_COLOR
-        const prefix = isFirst ? '▶ ' : isLast ? '⏹ ' : ''
+        const prefix = !mk ? ''
+          : mk.jobStart ? '▶ '
+          : mk.runStart ? '↻ '   // back on site after a pause
+          : mk.jobEnd ? '⏹ '
+          : mk.runEnd ? '⏸ '     // last day before the job goes on hold
+          : ''
+        const pause = !mk ? ''
+          : mk.pausedBefore ? `back after ${mk.pausedBefore} day${mk.pausedBefore === 1 ? '' : 's'} on hold`
+          : mk.pausedAfter ? `last day before ${mk.pausedAfter} day${mk.pausedAfter === 1 ? '' : 's'} on hold`
+          : ''
         // The street, and nothing else. A cell this narrow truncated anything
         // longer, so client and number both read as half a word; the street
         // number and name are what tells you where the crew is going. The job
@@ -190,7 +205,7 @@ export default function CalendarPage() {
         const label = street || j.client || j.id
         add(d, {
           type: 'job', label: `${prefix}${label}`, color, id: j.id, data: j, done,
-          full: [j.id, j.client, j.address, done ? `(${j.status})` : ''].filter(Boolean).join(' — '),
+          full: [j.id, j.client, j.address, done ? `(${j.status})` : '', pause].filter(Boolean).join(' — '),
         })
       })
     })

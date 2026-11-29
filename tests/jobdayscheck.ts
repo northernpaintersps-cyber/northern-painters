@@ -7,7 +7,8 @@
 
 import {
   stretchDates, addStretch, removeStretch, removeDay, stretches,
-  scheduleFields, scheduleSummary, nextWorkDay, MAX_STRETCH_DAYS,
+  scheduleFields, scheduleSummary, nextWorkDay, dayMarks, shiftTo, resizeTo,
+  MAX_STRETCH_DAYS,
 } from '@/lib/jobDays'
 
 let fail = 0
@@ -147,6 +148,85 @@ function clean_(v: unknown) { return scheduleFields(v).scheduled_dates }
 
 // Dates stored the old Australian way still read.
 eq(clean_(['02-03-2026']), ['2026-03-02'], 'a dd-mm-yyyy date from an older import is understood')
+
+
+// ── What each day is, for the calendar ──────────────────────
+// The calendar marked the job's first and last day only, so a job that
+// stopped for five weeks read as one unbroken run with a blank middle.
+{
+  const dates = ['2026-03-05', '2026-03-06', '2026-03-09', '2026-04-06', '2026-04-07']
+  const m = dayMarks(dates)
+  eq(m.size, 5, 'every scheduled day is marked')
+
+  ok(m.get('2026-03-05')!.jobStart, 'the job starts on its first day')
+  ok(m.get('2026-03-05')!.runStart, 'which is also the start of its run')
+  ok(!m.get('2026-03-06')!.runStart && !m.get('2026-03-06')!.runEnd, 'a middle day is neither')
+  ok(!m.get('2026-03-06')!.jobStart, 'and is not the job start')
+
+  // The day work stops is the one that should say so on a calendar.
+  ok(m.get('2026-03-09')!.runEnd, 'the last day before the pause ends its run')
+  ok(!m.get('2026-03-09')!.jobEnd, 'but is not the end of the job')
+  eq(m.get('2026-03-09')!.pausedAfter, 19, 'and carries how long the job then sits idle')
+
+  ok(m.get('2026-04-06')!.runStart, 'the day work resumes starts a new run')
+  ok(!m.get('2026-04-06')!.jobStart, 'without pretending to be the start of the job')
+  eq(m.get('2026-04-06')!.pausedBefore, 19, 'and says how long it had been waiting')
+  eq(m.get('2026-04-06')!.run, 2, 'numbered as the second run')
+  eq(m.get('2026-04-06')!.runs, 2, 'of two')
+
+  ok(m.get('2026-04-07')!.jobEnd && m.get('2026-04-07')!.runEnd, 'the final day ends both')
+  eq(m.get('2026-04-07')!.pausedAfter, null, 'with nothing after it')
+}
+{
+  // An unbroken job must look exactly as it always did — one start, one end,
+  // and no pause anywhere, weekend included.
+  const m = dayMarks(['2026-03-05', '2026-03-06', '2026-03-09'])
+  eq([...m.values()].filter(v => v.runStart).length, 1, 'a continuous job has one start')
+  eq([...m.values()].filter(v => v.runEnd).length, 1, 'and one end')
+  eq([...m.values()].every(v => v.pausedAfter === null && v.pausedBefore === null), true,
+     'and no pause — the weekend in the middle is not one')
+  ok(m.get('2026-03-09')!.jobEnd, 'the Monday after the weekend is still the last day')
+}
+eq(dayMarks([]).size, 0, 'an unscheduled job marks nothing')
+eq(dayMarks(null).size, 0, 'and neither does a missing list')
+
+
+// ── Moving and resizing a job that has stopped ──────────────
+// The Schedule page edits a start date and a day count inline. Both used to
+// rebuild the list as one straight run, so a single keystroke there erased
+// every pause the job had.
+{
+  const gapped = ['2026-03-05', '2026-03-06', '2026-03-09', '2026-04-06', '2026-04-07']
+
+  const moved = shiftTo(gapped, '2026-03-12')   // a week later
+  eq(moved.length, 5, 'moving the start keeps every day')
+  eq(moved[0], '2026-03-12', 'and lands on the new start')
+  eq(stretches(moved).length, 2, 'the job still stops in the middle')
+  eq(stretches(moved)[1].pausedDays, stretches(gapped)[1].pausedDays,
+     'and sits idle for exactly as long — the shape moved, it did not change')
+
+  // A shift that would drop a day on a Saturday puts it on the Monday
+  // rather than scheduling the crew for the weekend.
+  ok(shiftTo(['2026-03-05'], '2026-03-07')[0] === '2026-03-09',
+     'a day shifted onto a weekend lands on the next working day')
+  eq(shiftTo(gapped, ''), gapped, 'a blank start date changes nothing')
+  eq(shiftTo([], '2026-03-12'), [], 'and an unscheduled job stays unscheduled')
+
+  const grown = resizeTo(gapped, 7)
+  eq(grown.length, 7, 'growing the day count adds days')
+  eq(grown.slice(0, 5), gapped, 'after the ones already there')
+  eq(stretches(grown).length, 2, 'without closing the gap')
+  eq(grown[5], '2026-04-08', 'the new days continue the last run')
+
+  const trimmed = resizeTo(gapped, 4)
+  eq(trimmed, gapped.slice(0, 4), 'trimming takes days off the end')
+  eq(stretches(trimmed).length, 2, 'and still stops where it stopped')
+
+  eq(resizeTo(gapped, 5), gapped, 'the same count changes nothing')
+  eq(resizeTo(gapped, 0), [], 'zero days unschedules the job')
+  eq(resizeTo(gapped, -2), gapped, 'a negative is ignored rather than emptying it')
+  eq(resizeTo([], 3), [], 'and there is nothing to extend from on an unscheduled job')
+}
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed')
 process.exit(fail ? 1 : 0)
