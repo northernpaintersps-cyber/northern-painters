@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
 import Layout from '@/components/Layout'
 import Login from '@/pages/Login'
+import ResetPassword from '@/pages/ResetPassword'
 import Dashboard from '@/pages/Dashboard'
 import Jobs from '@/pages/Jobs'
 import Invoices from '@/pages/Invoices'
@@ -44,6 +45,12 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  // A recovery link is answered before anything else. It carries a real
+  // session, so without this the app would open on the dashboard and the
+  // person who clicked "set a new password" would never be asked for one.
+  const { recovery } = useAuth()
+  if (recovery) return <ResetPassword />
+
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
