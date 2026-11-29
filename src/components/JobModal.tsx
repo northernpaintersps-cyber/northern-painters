@@ -14,8 +14,10 @@ import { normaliseSubstrates, substrateTotals, emptySubstrates, SUB_BY_KEY, unit
   type SubEntry } from '@/lib/substrates'
 import {
   fmtCurrency, fmtDate, nextJobId, genId, jobGstRate,
-  deriveScheduledDates, crewLabel, today,
+  deriveScheduledDates, getJobScheduledDates, crewLabel, today,
 } from '@/lib/utils'
+import { scheduleFields } from '@/lib/jobDays'
+import JobDaysEditor from '@/components/JobDaysEditor'
 import { jobValue } from '@/lib/jobBilling'
 import MoneyInput from '@/components/ui/MoneyInput'
 import { Plus, Loader2, Trash2, Edit2, Users, Clock } from 'lucide-react'
@@ -532,7 +534,10 @@ function CrewTab({ job, jobId }: { job: any; jobId: string | null }) {
   }
 
   const rows = (assignments.data ?? []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''))
-  const planned = deriveScheduledDates(job)
+  // The stored list, not a run recomputed from the start date: a job that
+  // went on hold does not run through the pause, and days inside it are not
+  // unstaffed — they are days nobody is meant to be there.
+  const planned = getJobScheduledDates(job)
   // One person booked for one day is one day of labour, so the count worth
   // showing is crew-days, not rows and not distinct dates.
   const byPerson = new Map<string, number>()
@@ -728,13 +733,19 @@ export default function JobModal({ open, jobId, initial, tab: initialTab, onClos
       const existingNos = jobs.map(j => j.quote_no).filter(Boolean)
       const id = selectedId || nextJobId(jobs.map(j => j.id))
       const quoteNo = form.quote_no || genQuoteNo(existingNos)
-      // Recalculate scheduled dates if start/days changed
-      const schedDates = deriveScheduledDates(form)
+      // The days on the form are the days, kept with their gaps.
+      //
+      // This used to recompute the list from sched_start and est_days on every
+      // save, so a job recorded as three days in March and four in April was
+      // flattened back into seven straight days from March the moment anybody
+      // edited the client's phone number. The schedule tab now edits the list
+      // itself and derives the other two from it.
+      const sched = scheduleFields(getJobScheduledDates(form))
       await upsert.mutateAsync({
         ...form,
+        ...sched,
         id,
         quote_no: quoteNo,
-        scheduled_dates: schedDates.length ? schedDates : (form.scheduled_dates ?? []),
         created_at: form.created_at || new Date().toISOString(),
       })
       onClose()
@@ -788,24 +799,16 @@ export default function JobModal({ open, jobId, initial, tab: initialTab, onClos
         )}
 
         {tab === 'schedule' && (
-          <div className="grid grid-cols-2 gap-3">
-            <Input label="Scheduled start" type="date" value={form.sched_start || ''} onChange={fld('sched_start')} />
-            <Input label="Est. days" type="number" value={form.est_days || ''} onChange={num('est_days')} min={0} step={0.5} />
-            <Input label="Quote sent date" type="date" value={form.quote_sent || ''} onChange={fld('quote_sent')} />
-            <div className="col-span-2">
-              {form.sched_start && form.est_days ? (
-                <div className="bg-gray-50 rounded-lg p-3">
-                  <p className="text-xs text-gray-500 mb-2">Calculated working days:</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {deriveScheduledDates(form).map(d => (
-                      <span key={d} className="text-xs bg-blue-500/20 text-blue-400 px-2 py-0.5 rounded">{fmtDate(d)}</span>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-gray-500">Enter start date and estimated days to see scheduled dates.</p>
-              )}
-            </div>
+          <div className="space-y-3">
+            {/* Days are added a stretch at a time rather than as a start and a
+                duration, because jobs stop: the client goes away, the builder
+                is not finished, a week of rain. A second stretch is added to
+                the first instead of replacing it. */}
+            <JobDaysEditor
+              dates={getJobScheduledDates(form)}
+              onChange={dates => setForm(prev => ({ ...prev, ...scheduleFields(dates) }))} />
+            <Input label="Quote sent date" type="date" value={form.quote_sent || ''}
+              onChange={fld('quote_sent')} wrapperClassName="max-w-[200px]" />
           </div>
         )}
 
