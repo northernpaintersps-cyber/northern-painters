@@ -1,8 +1,11 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
+import { useState, useEffect } from 'react'
 import { useAuth } from '@/lib/auth'
+import { shouldLock } from '@/lib/pin'
 import Layout from '@/components/Layout'
 import Login from '@/pages/Login'
 import ResetPassword from '@/pages/ResetPassword'
+import PinLock from '@/pages/PinLock'
 import Dashboard from '@/pages/Dashboard'
 import Jobs from '@/pages/Jobs'
 import Invoices from '@/pages/Invoices'
@@ -35,13 +38,22 @@ import Expenses from '@/pages/Expenses'
 import Schedule from '@/pages/Schedule'
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { session, loading } = useAuth()
+  const { session, loading, user } = useAuth()
+  // The PIN stands in front of a session that already exists — it is not a
+  // way of signing in, so it is checked after the session, never instead of
+  // it. Re-checked whenever the user changes, so signing in as somebody else
+  // on a shared tablet gets their lock and not the last person's.
+  const [locked, setLocked] = useState(false)
+  useEffect(() => { setLocked(shouldLock(user?.id ?? '')) }, [user?.id])
+
   if (loading) return (
     <div className="min-h-screen bg-[#f5f4f0] flex items-center justify-center">
       <div className="w-6 h-6 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
     </div>
   )
-  return session ? <>{children}</> : <Navigate to="/login" replace />
+  if (!session) return <Navigate to="/login" replace />
+  if (locked) return <PinLock onUnlock={() => setLocked(false)} />
+  return <>{children}</>
 }
 
 export default function App() {

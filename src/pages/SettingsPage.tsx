@@ -12,6 +12,7 @@ import { today } from '@/lib/utils'
 import CustomSubstrates from '@/components/CustomSubstrates'
 import { registerCustomSubstrates, cleanCustoms, type CustomSubstrate } from '@/lib/customSubstrates'
 import { Upload, Download, CheckCircle, AlertCircle, Loader2, ChevronDown, ChevronRight, Save, Plus, Trash2, Key, MapPin } from 'lucide-react'
+import PinSettings from '@/components/PinSettings'
 
 // ── Business settings hook ────────────────────────────────────
 export interface LabourRates {
@@ -683,6 +684,9 @@ export default function SettingsPage() {
       <section className="space-y-3">
         <InstallCard />
       </section>
+
+      {/* ── Unlock PIN ───────────────────────────────────────── */}
+      <PinSettings />
 
       {/* ── Account ──────────────────────────────────────────── */}
       <section className="bg-white rounded-xl border border-gray-200 p-6 space-y-3">
