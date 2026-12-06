@@ -12,6 +12,7 @@
 
 import { supabase } from './supabase'
 import { shrinkImage } from './image'
+import { kindOfFile, mediaProblem, photosOnly, storedExt, type MediaKind } from './siteMedia'
 
 export const PHOTO_BUCKET = 'np-photos'
 
@@ -27,6 +28,10 @@ export interface StoredPhoto {
   data?: string
   tag?: string
   label?: string
+  /** Photo or video. Absent on everything stored before video existed. */
+  kind?: MediaKind
+  /** What the browser called the file, so a video knows how to play. */
+  mime?: string
   /** The dictated note and its sorted headings — see SVPhoto. */
   voice?: string
   prep?: string
@@ -34,8 +39,8 @@ export interface StoredPhoto {
   painting?: string
 }
 
-export const photoPath = (userId: string, visitId: string, photoId: string) =>
-  `${userId}/${visitId || 'loose'}/${photoId}.jpg`
+export const photoPath = (userId: string, visitId: string, photoId: string, ext = 'jpg') =>
+  `${userId}/${visitId || 'loose'}/${photoId}.${ext}`
 
 /**
  * Shrink and upload. Returns the bucket path.
@@ -52,6 +57,31 @@ export async function uploadPhoto(
     .upload(path, blob, { contentType: 'image/jpeg', upsert: true })
   if (error) throw new Error(`Could not upload ${file.name}: ${error.message}`)
   return path
+}
+
+/**
+ * Shrink-and-upload for a photo, store-as-is for a video.
+ *
+ * A video cannot be re-encoded in the browser, so it goes up as it came, in
+ * its own container — which is also why it is the one thing here with a size
+ * limit worth refusing on rather than finding out from the bucket.
+ */
+export async function uploadMedia(
+  file: File, userId: string, visitId: string, mediaId: string,
+): Promise<{ path: string; kind: MediaKind; mime: string }> {
+  const kind = kindOfFile(file)
+  const problem = mediaProblem(file)
+  if (problem) throw new Error(problem)
+
+  const path = photoPath(userId, visitId, mediaId, storedExt(file))
+  const body: Blob = kind === 'photo' ? await shrinkImage(file, 1280, 0.8) : file
+  const contentType = kind === 'photo' ? 'image/jpeg' : (file.type || 'video/mp4')
+
+  const { error } = await supabase.storage
+    .from(PHOTO_BUCKET)
+    .upload(path, body, { contentType, upsert: true })
+  if (error) throw new Error(`Could not upload ${file.name}: ${error.message}`)
+  return { path, kind, mime: contentType }
 }
 
 /**
@@ -104,7 +134,9 @@ export async function photoStoreReady(): Promise<boolean> {
  * no scope because the tenth would not load.
  */
 export async function photoDataUrls(photos: StoredPhoto[]): Promise<Record<string, string>> {
-  const signed = await signPhotos(photos)
+  // Stills only: the model cannot watch a video, so sending one would spend
+  // the upload on bytes it rejects.
+  const signed = await signPhotos(photosOnly(photos ?? []))
   const out: Record<string, string> = {}
   await Promise.all(Object.entries(signed).map(async ([id, url]) => {
     if (url.startsWith('data:')) { out[id] = url; return }

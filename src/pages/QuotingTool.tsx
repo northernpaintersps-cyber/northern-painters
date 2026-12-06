@@ -31,7 +31,9 @@ import ScopePanel from '@/components/ScopePanel'
 import { Modal } from '@/components/ui/Modal'
 import { buildScope, scopeStats, pruneLinks, scopeSummary, type ScopePhoto } from '@/lib/scopeModel'
 import { shrinkToDataUrl } from '@/lib/image'
-import { uploadPhoto, signPhotos, type StoredPhoto } from '@/lib/photoStore'
+import { uploadMedia, signPhotos, type StoredPhoto } from '@/lib/photoStore'
+import { kindOfFile, mediaProblem } from '@/lib/siteMedia'
+import SiteMediaRail from '@/components/SiteMediaRail'
 import { checkTakeoff, hasError, type Warning } from '@/lib/takeoffChecks'
 import { applyFinishRows, finishScheduleText } from '@/lib/finishes'
 import {
@@ -1059,7 +1061,9 @@ export default function QuotingTool() {
       const urls = await signPhotos(stored)
       setScopePhotos(stored
         .filter(ph => urls[ph.id])
-        .map(ph => ({ id: ph.id, data: urls[ph.id], path: ph.path, tag: ph.tag, label: ph.label, source: 'visit' as const })))
+        .map(ph => ({
+          ...ph, data: urls[ph.id], source: 'visit' as const,
+        })))
     } catch { /* a quote without its photos still works */ }
   }
 
@@ -1067,22 +1071,40 @@ export default function QuotingTool() {
   async function restorePhotos(saved: any[]) {
     if (!saved.length) { setScopePhotos([]); return }
     const urls = await signPhotos(saved)
+    // Named one by one rather than spread, so what a saved quote carries and
+    // what comes back are the same list and can be checked against each other.
     setScopePhotos(saved
       .filter(ph => urls[ph.id] || ph.data)
-      .map(ph => ({ ...ph, data: urls[ph.id] ?? ph.data })))
+      .map(ph => ({
+        id: ph.id, path: ph.path, data: urls[ph.id] ?? ph.data,
+        tag: ph.tag, label: ph.label, source: ph.source ?? 'upload',
+        kind: ph.kind, mime: ph.mime,
+        voice: ph.voice, prep: ph.prep, access: ph.access, painting: ph.painting,
+      })))
   }
 
+  /**
+   * Photos and video from the site. A video is not shrunk — there is no cheap
+   * way to re-encode one in a browser — so it is previewed from a local blob
+   * URL and uploaded as it came, and refused up front when it is too big to
+   * store rather than after the upload has been waited out.
+   */
   async function addScopePhotos(files: FileList | null) {
     for (const file of Array.from(files ?? [])) {
       const id = genId('ph')
+      const kind = kindOfFile(file)
       try {
+        const problem = mediaProblem(file)
+        if (problem) { alert(problem); continue }
+
         // Shown from a local preview straight away, then uploaded so it
         // survives a reload.
-        const data = await shrinkToDataUrl(file)
-        setScopePhotos(prev => [...prev, { id, data, label: file.name, source: 'upload' }])
+        const data = kind === 'photo' ? await shrinkToDataUrl(file) : URL.createObjectURL(file)
+        setScopePhotos(prev => [...prev, { id, data, label: file.name, source: 'upload', kind }])
         if (user?.id) {
-          const path = await uploadPhoto(file, user.id, quoteId || 'quote', id)
-          setScopePhotos(prev => prev.map(ph => ph.id === id ? { ...ph, path } : ph))
+          const up = await uploadMedia(file, user.id, quoteId || 'quote', id)
+          setScopePhotos(prev => prev.map(ph =>
+            ph.id === id ? { ...ph, path: up.path, kind: up.kind, mime: up.mime } : ph))
         }
       } catch (e: any) { alert(e?.message ?? `Could not read ${file.name}.`) }
     }
@@ -1559,6 +1581,9 @@ export default function QuotingTool() {
       // Paths, not links: a signed URL expires in hours, the path does not.
       scopePhotos: scopePhotos.map(ph => ({
         id: ph.id, path: ph.path, tag: ph.tag, label: ph.label, source: ph.source,
+        kind: ph.kind, mime: ph.mime,
+        // The dictated note is the half of a site photo that is words.
+        voice: ph.voice, prep: ph.prep, access: ph.access, painting: ph.painting,
         // Only an upload that never reached the bucket keeps its bytes.
         data: ph.path ? undefined : ph.data,
       })),
@@ -2420,6 +2445,12 @@ export default function QuotingTool() {
           </Card>
 
           <Card>
+            {/* No second column on a phone, so the site comes to the step. */}
+            {scopePhotos.length > 0 && (
+              <div className="lg:hidden mb-2.5">
+                <SiteMediaRail items={scopePhotos} storageKey="np_quote_media_step4" compact />
+              </div>
+            )}
             <div className="flex justify-between items-center mb-1 flex-wrap gap-2">
               <div className={`${CT} m-0`}>
                 4. Labour — {byQty ? 'Rates per Unit' : 'Processes & Hours'}
@@ -2798,6 +2829,13 @@ export default function QuotingTool() {
 
         {/* RIGHT */}
         <div>
+          {/* The site, kept in view. Sticky rather than inside the scope tab,
+              because the question it answers is asked down at step 4. */}
+          {scopePhotos.length > 0 && (
+            <div className="hidden lg:block sticky top-2 z-20 mb-3.5">
+              <SiteMediaRail items={scopePhotos} onAdd={addScopePhotos} storageKey="np_quote_media_rail" />
+            </div>
+          )}
           <div className="flex gap-1 p-1 mb-3.5 bg-[#f5f4f0] rounded-xl">
             {([['scope', `Scope${scopeStat.items ? ` (${scopeStat.items})` : ''}`],
                ['estimate', 'Estimate']] as const).map(([id, label]) => (

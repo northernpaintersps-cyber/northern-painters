@@ -5,11 +5,12 @@
 // be read and corrected before it becomes a price.
 
 import { useState } from 'react'
-import { Camera, Check, FileText, Trash2, AlertTriangle, Plus } from 'lucide-react'
+import { Camera, Check, FileText, Trash2, AlertTriangle, Plus, Play } from 'lucide-react'
 import { GROUP_HDR, type SubGroup } from '@/lib/substrates'
 import {
   groupScope, scopeStats, type ScopeItem, type ScopePhoto,
 } from '@/lib/scopeModel'
+import { isVideo } from '@/lib/siteMedia'
 import type { SheetIndexEntry } from '@/lib/ai'
 
 const CONF_STYLE: Record<string, { bg: string; fg: string }> = {
@@ -38,6 +39,18 @@ export interface ScopePanelProps {
 export default function ScopePanel(p: ScopePanelProps) {
   const [picker, setPicker] = useState<string | null>(null)
   const [viewing, setViewing] = useState<ScopePhoto | null>(null)
+
+  /**
+   * A video has no still to show, so it gets a play mark rather than an <img>
+   * pointed at an .mp4, which renders as a broken box.
+   */
+  const Thumb = ({ m }: { m: ScopePhoto }) => isVideo(m)
+    ? (
+      <span className="w-full h-full flex items-center justify-center bg-[#1f2937] text-white">
+        <Play size={14} />
+      </span>
+    )
+    : <img src={m.data} alt={m.label || ''} className="w-full h-full object-cover" />
   const stats = scopeStats(p.items)
   const blocks = groupScope(p.items)
   const photoById = new Map(p.photos.map(ph => [ph.id, ph]))
@@ -77,8 +90,8 @@ export default function ScopePanel(p: ScopePanelProps) {
           </span>
         )}
         <label className="flex items-center gap-1 px-2 py-1 text-[11px] bg-white border border-black/20 rounded-lg hover:bg-[#f5f4f0] cursor-pointer">
-          <Camera size={11} /> Photos
-          <input type="file" accept="image/*" multiple className="hidden"
+          <Camera size={11} /> Media
+          <input type="file" accept="image/*,video/*" multiple className="hidden"
             onChange={e => { p.onAddPhotos(e.target.files); e.target.value = '' }} />
         </label>
       </div>
@@ -170,7 +183,7 @@ export default function ScopePanel(p: ScopePanelProps) {
                       return (
                         <button key={id} onClick={() => setViewing(ph)}
                           className="w-12 h-12 rounded border border-black/15 overflow-hidden shrink-0">
-                          <img src={ph.data} alt={ph.label || ''} className="w-full h-full object-cover" />
+                          <Thumb m={ph} />
                         </button>
                       )
                     })}
@@ -213,7 +226,7 @@ export default function ScopePanel(p: ScopePanelProps) {
                             <button key={ph.id} onClick={() => p.onTogglePhoto(item.id, ph.id)}
                               className="relative w-14 h-14 rounded overflow-hidden shrink-0"
                               style={{ border: `2px solid ${on ? '#16a34a' : 'rgba(0,0,0,.15)'}` }}>
-                              <img src={ph.data} alt={ph.label || ''} className="w-full h-full object-cover" />
+                              <Thumb m={ph} />
                               {on && (
                                 <span className="absolute inset-0 bg-[#16a34a]/25 flex items-center justify-center">
                                   <Check size={16} className="text-white" />
@@ -240,7 +253,7 @@ export default function ScopePanel(p: ScopePanelProps) {
             {p.photos.filter(ph => !p.items.some(i => i.photoIds.includes(ph.id))).map(ph => (
               <button key={ph.id} onClick={() => setViewing(ph)}
                 className="w-12 h-12 rounded border border-black/15 overflow-hidden shrink-0">
-                <img src={ph.data} alt={ph.label || ''} className="w-full h-full object-cover" />
+                <Thumb m={ph} />
               </button>
             ))}
           </div>
@@ -257,7 +270,9 @@ export default function ScopePanel(p: ScopePanelProps) {
         <div onClick={() => setViewing(null)}
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="max-w-full max-h-full">
-            <img src={viewing.data} alt={viewing.label || ''} className="max-w-full max-h-[85vh] object-contain" />
+            {isVideo(viewing)
+              ? <video src={viewing.data} controls autoPlay playsInline className="max-w-full max-h-[85vh]" />
+              : <img src={viewing.data} alt={viewing.label || ''} className="max-w-full max-h-[85vh] object-contain" />}
             {viewing.label && (
               <div className="text-white text-[12px] text-center mt-2">{viewing.label}</div>
             )}

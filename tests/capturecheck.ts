@@ -82,6 +82,9 @@ const NOT_FIELDS = new Set([
   'extractionSummary', 'sheetIndex', 'confidence', 'extractRes', 'map',
   'scopeItems', 'pruneLinks', 'scopePhotos', 'photoLinks', 'return', 'const',
   'if', 'else', 'function', 'Only', 'Paths', 'The', 'A', 'bytes', 'not',
+  // Fields of a scope photo, not of the builder: carried back by
+  // restorePhotos(), which names each of them.
+  'kind', 'mime', 'voice', 'prep', 'access', 'painting',
 ])
 
 const checked = [...fields].filter(f => !NOT_FIELDS.has(f) && f.length > 2)

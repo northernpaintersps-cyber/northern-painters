@@ -16,6 +16,7 @@ import {
 import type { QuantityExtraction } from './ai'
 import type { RowConfidence } from './takeoffSchema'
 import type { Warning } from './takeoffChecks'
+import type { MediaKind } from './siteMedia'
 
 export interface ScopePhoto {
   id: string
@@ -26,6 +27,14 @@ export interface ScopePhoto {
   tag?: string
   label?: string
   source: 'visit' | 'upload'
+  /** Photo or video — absent on anything stored before video existed. */
+  kind?: MediaKind
+  mime?: string
+  /** A photo's dictated note, carried through so the rail can show it. */
+  voice?: string
+  prep?: string
+  access?: string
+  painting?: string
 }
 
 export interface ScopeEvidence {

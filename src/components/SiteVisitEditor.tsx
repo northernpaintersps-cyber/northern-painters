@@ -6,10 +6,11 @@ import JobPicker from '@/components/JobPicker'
 import { genId, today } from '@/lib/utils'
 import {
   ArrowLeft, Save, Check, Plus, Trash2, Mic, Camera, Upload, Copy,
-  Pencil, Eraser, Undo2, Sparkles, Loader2, HardDrive,
+  Pencil, Eraser, Undo2, Sparkles, Loader2, HardDrive, Video,
 } from 'lucide-react'
 import { shrinkToDataUrl } from '@/lib/image'
-import { uploadPhoto, signPhotos } from '@/lib/photoStore'
+import { uploadMedia, signPhotos } from '@/lib/photoStore'
+import { isVideo, kindOfFile, mediaProblem, type MediaKind } from '@/lib/siteMedia'
 import { useDictation, appendPhrase } from '@/lib/useDictation'
 import { sortPhotoNotes } from '@/lib/ai'
 import { useBusinessSettings } from '@/pages/SettingsPage'
@@ -24,6 +25,9 @@ export type SVArea = { id: string; name: string; condition: string; prep: string
  */
 export type SVPhoto = {
   id: string; data?: string; path?: string; tag: string
+  /** Photo or video. Absent on every visit recorded before video existed. */
+  kind?: MediaKind
+  mime?: string
   /** The short typed label. */
   label: string
   /** The dictated note, kept verbatim. Never overwritten by the sort. */
@@ -209,6 +213,7 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
   const [photoSrc, setPhotoSrc] = useState<Record<string, string>>({})
   const [uploading, setUploading] = useState(0)
   const camRef = useRef<HTMLInputElement>(null)
+  const vidRef = useRef<HTMLInputElement>(null)
   const upRef = useRef<HTMLInputElement>(null)
   const driveRef = useRef<HTMLInputElement>(null)
   const [photoNote, setPhotoNote] = useState('')
@@ -232,10 +237,14 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
     // accept of image/* opens the photo picker, which cannot see Drive — so
     // anything that is not an image is turned away here rather than being
     // shrunk, uploaded and then found to be a spreadsheet.
-    const files = picked.filter(f => f.type.startsWith('image/'))
-    setPhotoNote(files.length < picked.length
-      ? `${picked.length - files.length} file${picked.length - files.length !== 1 ? 's' : ''} skipped — photos only.`
-      : '')
+    const files = picked.filter(f => f.type.startsWith('image/') || f.type.startsWith('video/'))
+    const refused = files.map(mediaProblem).filter(Boolean)
+    setPhotoNote([
+      files.length < picked.length
+        ? `${picked.length - files.length} file${picked.length - files.length !== 1 ? 's' : ''} skipped — photos and video only.`
+        : '',
+      ...refused,
+    ].filter(Boolean).join(' '))
     if (!files.length) return
     setUploading(n => n + files.length)
 
@@ -245,15 +254,20 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
         // Show it immediately from a local preview, then upload. Standing on a
         // site with one bar of signal, waiting on a round trip before the photo
         // appears makes the app feel broken.
-        const preview = await shrinkToDataUrl(file)
-        setSv(s => ({ ...s, photos: [...s.photos, { id, data: preview, tag, label: '' }] }))
+        // A video cannot be shrunk in a browser, so it previews from a local
+        // blob URL and goes up as it came.
+        const kind = kindOfFile(file)
+        if (mediaProblem(file)) continue
+        const preview = kind === 'photo' ? await shrinkToDataUrl(file) : URL.createObjectURL(file)
+        setSv(s => ({ ...s, photos: [...s.photos, { id, data: preview, tag, label: '', kind }] }))
         setPhotoSrc(prev => ({ ...prev, [id]: preview }))
 
-        const path = await uploadPhoto(file, userId, visitId, id)
+        const up = await uploadMedia(file, userId, visitId, id)
         // Drop the inline copy once it is in the bucket: keeping both is what
         // made these rows too big to save. The preview stays in photoSrc so
         // the image does not blink.
-        setSv(s => ({ ...s, photos: s.photos.map(x => x.id === id ? { ...x, path, data: undefined } : x) }))
+        setSv(s => ({ ...s, photos: s.photos.map(x =>
+          x.id === id ? { ...x, path: up.path, kind: up.kind, mime: up.mime, data: undefined } : x) }))
       } catch (err: any) {
         // Keep the inline copy so the photo is not lost — an oversized row is
         // better than a photo the estimator thinks they took and did not.
@@ -523,8 +537,13 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
               <button onClick={() => camRef.current?.click()} className={BTN_P}><Camera size={13} /> Take photo</button>
               <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden"
                 onChange={e => addPhotos(e, 'before')} />
+              {/* Its own input, because an accept of both on one camera button
+                  opens a picker that cannot record. */}
+              <button onClick={() => vidRef.current?.click()} className={BTN}><Video size={13} /> Record video</button>
+              <input ref={vidRef} type="file" accept="video/*" capture="environment" className="hidden"
+                onChange={e => addPhotos(e, 'reference')} />
               <button onClick={() => upRef.current?.click()} className={BTN}><Upload size={13} /> Gallery</button>
-              <input ref={upRef} type="file" accept="image/*" multiple className="hidden"
+              <input ref={upRef} type="file" accept="image/*,video/*" multiple className="hidden"
                 onChange={e => addPhotos(e, 'reference')} />
               {/* Unfiltered, so Android opens the document picker that lists
                   Google Drive as a provider instead of the gallery-only photo
@@ -553,13 +572,16 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
           {sv.photos.length === 0 ? (
             <div className="text-center py-6 text-[#666] text-[13px]">
               <Camera size={32} className="mx-auto mb-2 opacity-30" />
-              No photos yet — tap "Take photo" to use your camera
+              No photos or video yet — tap "Take photo" or "Record video"
             </div>
           ) : (
             <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(230px,1fr))' }}>
               {sv.photos.map(p => (
                 <div key={p.id} className="border border-black/[0.12] rounded-[10px] overflow-hidden relative">
-                  <img src={srcOf(p)} alt={p.label} className="w-full h-[130px] object-cover block" />
+                  {isVideo(p)
+                    ? <video src={srcOf(p)} controls playsInline preload="metadata"
+                        className="w-full h-[130px] bg-black block" />
+                    : <img src={srcOf(p)} alt={p.label} className="w-full h-[130px] object-cover block" />}
                   <div className="px-2 py-1.5">
                     <select value={p.tag}
                       onChange={e => setSv(s => ({ ...s, photos: s.photos.map(x => x.id === p.id ? { ...x, tag: e.target.value } : x) }))}
