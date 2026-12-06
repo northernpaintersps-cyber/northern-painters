@@ -17,7 +17,9 @@
 // every group's price is its own work, AND the groups sum to exactly what the
 // quote would have charged undivided.
 
-import { SUB_BY_KEY, substrateTotals, type SubEntry, type SubGroup } from '@/lib/substrates'
+import {
+  SUB_BY_KEY, substrateTotals, type SubEntry, type SubGroup, type SubUnit,
+} from '@/lib/substrates'
 import { serviceFor, SERVICES } from '@/lib/quoteData'
 import { genId } from '@/lib/utils'
 
@@ -463,3 +465,98 @@ export function autoLandsOn(
 /** The pricing lines the document prints. */
 export const partLines = (parts: PricedPart[]): Array<{ desc: string; total: number }> =>
   parts.map(p => ({ desc: p.label, total: p.total }))
+
+// ── What the client's document prints ───────────────────────
+
+/** One priced section of the quote: a part, what it covers, its price. */
+export interface PartSection {
+  label: string
+  /** The surfaces this part covers, as the client reads them. */
+  items: { desc: string; qty: string }[]
+  total: number
+}
+
+/**
+ * Each part as its own block of the quote.
+ *
+ * A client who asked for interior and exterior priced separately is asking a
+ * question — "what am I buying for the eleven thousand?" — and a single line
+ * reading "Interior $11,500" does not answer it. The surfaces go underneath
+ * their own part, so each part reads as a quote in its own right while the
+ * document stays one document with one total.
+ *
+ * The price sits on the part, not on each surface. A per-surface price turns
+ * a quote into a menu — the client removes the doors, the prep and the set-up
+ * do not get cheaper, and the job is underpriced by the difference. Parts are
+ * the granularity that was actually asked for and the granularity that can be
+ * honoured.
+ */
+export function partSections(
+  parts: PricedPart[],
+  substrates: Record<string, SubEntry>,
+  unitText: (unit: SubUnit) => string = u => u,
+): PartSection[] {
+  const totals = substrateTotals(substrates)
+  return parts.map(p => ({
+    label: p.label,
+    items: p.keys
+      .filter(k => (totals[k] ?? 0) > 0)
+      .map(k => {
+        const sub = SUB_BY_KEY[k]
+        return {
+          desc: sub?.label ?? k,
+          qty: `${totals[k]} ${unitText(sub?.unit ?? 'sqm')}`,
+        }
+      }),
+    total: p.total,
+  }))
+}
+
+// ── Keeping the parts in step while the quote is being typed ─
+
+/** Move one substrate into a part, taking it out of whichever held it. */
+export function assignKey(parts: PartDef[], key: string, partId: string): PartDef[] {
+  return parts.map(p => {
+    const without = p.keys.filter(k => k !== key)
+    return p.id === partId && key ? { ...p, keys: [...without, key] } : { ...p, keys: without }
+  })
+}
+
+/**
+ * Put newly measured substrates into the part they belong in.
+ *
+ * Splitting from the start is only worth doing if it stays true as the quote
+ * is typed. Without this, setting up interior and exterior and then adding a
+ * deck leaves the deck in no part at all — its cost in no total, which is the
+ * one failure here that loses money rather than merely looking untidy.
+ *
+ * It only ever adds. A surface deliberately moved to another part stays
+ * where it was put, because the preset is a starting point and the estimator
+ * is not.
+ */
+export function absorbUnassigned(
+  parts: PartDef[], keys: string[], by: SplitBy, jobType: string, extraServices: string[] = [],
+): PartDef[] {
+  const held = new Set(parts.flatMap(p => p.keys))
+  const loose = keys.filter(k => !held.has(k))
+  if (!loose.length) return parts
+
+  // Where the preset would have put them, matched by label so a part the
+  // estimator renamed is not duplicated under its original name.
+  const wanted = presetParts(by === 'custom' ? 'group' : by, loose, jobType, extraServices)
+  const out = parts.map(p => ({ ...p, keys: [...p.keys] }))
+
+  for (const w of wanted) {
+    const hit = out.find(p => p.id === w.id)
+      ?? out.find(p => p.label.trim().toLowerCase() === w.label.trim().toLowerCase())
+    if (hit) hit.keys.push(...w.keys)
+    else out.push({ ...w, keys: [...w.keys] })
+  }
+  return out
+}
+
+/** Substrates with a quantity that no part claims — cost in no total. */
+export const looseKeys = (parts: PartDef[], keys: string[]): string[] => {
+  const held = new Set(parts.flatMap(p => p.keys))
+  return keys.filter(k => !held.has(k))
+}

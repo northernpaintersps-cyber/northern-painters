@@ -37,7 +37,8 @@ import {
   buildQuoteHTML, defaultQuoteNo, surfacePrepFor,
 } from '@/lib/quoteDoc'
 import {
-  splitQuote, presetParts, quotedKeys, newPart, partLines, scaleTo,
+  splitQuote, presetParts, quotedKeys, newPart, partLines, partSections, scaleTo,
+  assignKey, absorbUnassigned, looseKeys,
   autoLandsOn, stepLabour,
   type PartDef, type SplitBy,
 } from '@/lib/quoteSplit'
@@ -446,6 +447,19 @@ export default function QuotingTool() {
   const totals = useMemo(() => substrateTotals(substrates), [substrates])
   /** A renovation: existing and new work on the same substrates. */
   const isMixed = !!serviceFor(jobType).mixed
+
+  // With a split in place, a substrate measured afterwards joins the part it
+  // belongs in. Without this, agreeing interior and exterior with the client
+  // and then measuring the deck leaves the deck in no part — and its cost in
+  // no total, which is the one way this loses money rather than looking
+  // untidy. It only ever adds, so a surface moved by hand stays put.
+  useEffect(() => {
+    if (!splitOn) return
+    setSplitParts(prev => {
+      const next = absorbUnassigned(prev, quotedKeys(substrates), splitBy, jobType, extraServices)
+      return next === prev ? prev : next
+    })
+  }, [splitOn, substrates, splitBy, jobType, extraServices])
 
   // V16 PROD_RATES baseline — a sanity figure next to the AI's hours
   const baselineHours = useMemo(
@@ -1411,10 +1425,14 @@ export default function QuotingTool() {
       // AI estimate or the measured takeoff -- exactly as V16's export defaults do.
       coatRows,
       // One line per part when the quote is split, otherwise the single
-      // line it has always printed.
+      // line it has always printed. `sections` takes over the pricing table
+      // when there is a split: each part prints what it covers under its own
+      // heading, so the client can read the interior quote and the exterior
+      // quote without them being two documents.
       lines: splitting
         ? partLines(shownParts)
         : [{ desc: `${jobType} (labour & materials)`, total: price }],
+      sections: splitting ? partSections(shownParts, substrates, unitLabel) : undefined,
       biz,
       origin: window.location.origin,
     }))
@@ -1820,6 +1838,92 @@ export default function QuotingTool() {
             </div>
           </Card>
 
+          {/* ── Split the quote, before anything is measured ──
+              A client who wants interior and exterior priced separately asks
+              at the start, not after the quote is built. Set up here, every
+              substrate measured afterwards carries the part it belongs to. */}
+          <Card>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={splitOn}
+                onChange={e => {
+                  setSplitOn(e.target.checked)
+                  if (e.target.checked && !splitParts.length) {
+                    setSplitParts(presetParts(splitBy, quotedKeys(substrates), jobType, extraServices))
+                  }
+                }}
+                className="w-4 h-4 accent-blue-600" />
+              <span className={`${CT} m-0`}>Separate prices</span>
+              <span className="text-[11px] font-normal normal-case text-[#666]">
+                — interior, exterior, the deck: priced apart, on one quote
+              </span>
+            </label>
+
+            {splitOn && (
+              <div className="mt-2.5">
+                <div className="text-[11px] text-[#666] mb-2">
+                  Each part is priced from its own work and its own paint, and the parts come
+                  to exactly what the quote would have charged undivided. The client gets one
+                  document with each part listed and priced on its own.
+                </div>
+                <div className="flex items-center gap-1.5 mb-2 flex-wrap">
+                  {([['group', 'Interior / exterior'], ['service', 'By service'], ['custom', 'My own parts']] as const)
+                    .map(([b, label]) => (
+                      <button key={b}
+                        onClick={() => {
+                          setSplitBy(b)
+                          if (b !== 'custom') {
+                            setSplitParts(presetParts(b, quotedKeys(substrates), jobType, extraServices))
+                          }
+                        }}
+                        className="text-[11px] px-2 py-1 rounded-lg border"
+                        style={splitBy === b
+                          ? { background: '#2563eb', color: '#fff', borderColor: '#2563eb' }
+                          : { background: '#f5f4f0', color: '#666', borderColor: 'rgba(0,0,0,.15)' }}>
+                        {label}
+                      </button>
+                    ))}
+                  <button onClick={() => { setSplitBy('custom'); setSplitParts(ps => [...ps, newPart(`Part ${ps.length + 1}`)]) }}
+                    className="text-[11px] px-2 py-1 rounded-lg border border-dashed border-[#2563eb] text-[#2563eb] font-semibold">
+                    + Add part
+                  </button>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  {splitParts.map(pt => (
+                    <div key={pt.id} className="flex items-center gap-1.5 bg-[#f8f8f6] rounded-lg px-2 py-1.5">
+                      <input value={pt.label}
+                        onChange={e => { setSplitBy('custom'); setSplitParts(ps => ps.map(x => x.id === pt.id ? { ...x, label: e.target.value } : x)) }}
+                        placeholder="Part name — what the client reads"
+                        className="flex-1 min-w-[110px] px-1.5 py-1 text-[11px] bg-white border border-black/20 rounded" />
+                      <span className="text-[10px] text-[#666] whitespace-nowrap">
+                        {pt.keys.length} surface{pt.keys.length === 1 ? '' : 's'}
+                      </span>
+                      {splitParts.length > 1 && (
+                        <button onClick={() => { setSplitBy('custom'); setSplitParts(ps => ps.filter(x => x.id !== pt.id)) }}
+                          className="text-[#c0392b]"><Trash2 size={12} /></button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {splitParts.length > 0 && (
+                  <div className="text-[11px] text-[#666] mt-2">
+                    Set each surface's part as you measure it, on the list below.
+                  </div>
+                )}
+                {/* A surface in no part is charged in no total. Said here as
+                    well as at the pricing step, because this is where it is
+                    created and where it can be fixed in one click. */}
+                {looseKeys(splitParts, quotedKeys(substrates)).length > 0 && (
+                  <div className="text-[11px] text-[#92400e] bg-[#fffbeb] border border-[#fde68a] rounded px-2 py-1.5 mt-2">
+                    <b>In no part, so in no price:</b>{' '}
+                    {looseKeys(splitParts, quotedKeys(substrates)).map(k => SUB_BY_KEY[k]?.label ?? k).join(', ')}.
+                  </div>
+                )}
+              </div>
+            )}
+          </Card>
+
           <Card>
             <div className="flex justify-between items-center gap-2 flex-wrap mb-1">
               <div className={`${CT} m-0`}>2. Substrates</div>
@@ -1834,6 +1938,8 @@ export default function QuotingTool() {
             </div>
             <SubstratePicker value={substrates} onChange={setSubstrates} showCoating highlight={highlightKey}
               mixed={isMixed}
+              parts={splitOn ? splitParts : undefined}
+              onAssignPart={(key, partId) => setSplitParts(ps => assignKey(ps, key, partId))}
               groups={allSubs ? undefined : serviceGroups(jobType)} />
             {Object.keys(totals).length > 0 && (
               <div className="mt-3 pt-2.5 border-t border-black/[0.12] text-[11px] text-[#666]">

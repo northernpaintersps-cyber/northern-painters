@@ -14,7 +14,10 @@ import { Trash2, SlidersHorizontal } from 'lucide-react'
  * one line per type — the type field is a combo box: pick a preset or type
  * your own.
  */
-export default function SubstratePicker({ value, onChange, groups = GROUPS, showCoating = false, highlight = '', mixed = false }: {
+export default function SubstratePicker({
+  value, onChange, groups = GROUPS, showCoating = false, highlight = '', mixed = false,
+  parts, onAssignPart,
+}: {
   value: Record<string, SubEntry>
   onChange: (next: Record<string, SubEntry>) => void
   groups?: SubGroup[]
@@ -29,6 +32,16 @@ export default function SubstratePicker({ value, onChange, groups = GROUPS, show
    * setting on the job can say "these six doors but not those three".
    */
   mixed?: boolean
+  /**
+   * The priced parts a quote is split into, when it is.
+   *
+   * Shown against each substrate as it is measured, rather than sorted out
+   * at the end: a client who asked for interior and exterior priced
+   * separately asked before the quantities were taken, and deciding where a
+   * surface belongs is easiest at the moment you are typing its number.
+   */
+  parts?: { id: string; label: string; keys: string[] }[]
+  onAssignPart?: (key: string, partId: string) => void
 }) {
   const [openCoat, setOpenCoat] = useState<Set<string>>(new Set())
   const [openLine, setOpenLine] = useState<Set<string>>(new Set())
@@ -105,6 +118,22 @@ export default function SubstratePicker({ value, onChange, groups = GROUPS, show
                       <SlidersHorizontal size={12} />
                     </button>
                   )}
+                  {/* Which priced part this surface belongs to. Only once a
+                      split exists — an unsplit quote has one price and
+                      nothing to choose between. */}
+                  {entry.inc && parts && parts.length > 0 && onAssignPart && (() => {
+                    const mine = parts.find(p => p.keys.includes(s.key))
+                    return (
+                      <select value={mine?.id ?? ''}
+                        onChange={e => onAssignPart(s.key, e.target.value)}
+                        title="Which priced part of the quote this surface belongs to"
+                        className={`px-1.5 py-1 text-[11px] border rounded bg-white max-w-[130px] ${
+                          mine ? 'border-[#2563eb] text-[#2563eb] font-semibold' : 'border-[#f59e0b] text-[#92400e]'}`}>
+                        <option value="">Not in a part</option>
+                        {parts.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                      </select>
+                    )
+                  })()}
                   {entry.inc && mixed && hasMixedCoats(value, s.key) && (
                     <span title="The lines of this substrate are not all coated the same way"
                       className="text-[10px] font-semibold text-[#92400e] bg-[#fef3c7] rounded-[5px] px-1.5 py-0.5 whitespace-nowrap">
