@@ -71,15 +71,6 @@ export function buildQuoteHTML(o: {
   /** `part` is set only when the quote is priced in groups. */
   coatRows: { sub: string; sys: string; coats: string; app: string; mat: string; part?: string }[]
   lines: { desc: string; total: number }[]
-  /**
-   * A split quote, printed as one block per part.
-   *
-   * Given, it replaces the flat pricing table: each part gets its own
-   * heading, the surfaces it covers, and its own price, and the document
-   * still ends on one total. A client who asked for interior and exterior
-   * priced separately gets two quotes to read and one quote to sign.
-   */
-  sections?: { label: string; items: { desc: string; qty: string }[]; total: number }[]
   origin: string
 }): string {
   const esc = (v: any) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -88,14 +79,7 @@ export function buildQuoteHTML(o: {
   const fileTitle = [o.docType, o.qno, `${o.site} ${o.proj}`.trim()].filter(Boolean)
     .join('_').replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '')
 
-  const sections = o.sections ?? []
-  const split = sections.length > 1
-  // The total is the same number either way — splitQuote guarantees the parts
-  // sum to the undivided quote — but it is read off whichever table is
-  // actually printed, so the figure can never disagree with the rows above it.
-  const exGST = split
-    ? sections.reduce((s, p) => s + p.total, 0)
-    : o.lines.reduce((s, l) => s + l.total, 0)
+  const exGST = o.lines.reduce((s, l) => s + l.total, 0)
   const bullets = (items: string[]) => items.map(x => `<li>${esc(x)}</li>`).join('')
   const scope = `This quotation covers the supply and application of all specified coating `
     + `systems to ${o.site}. Works include surface preparation, priming where required, and `
@@ -133,11 +117,6 @@ table{width:100%;border-collapse:collapse;margin-bottom:10px;font-size:11px}
 .pt td{border:1px solid #ddd;padding:6px 10px}
 .pt tr:nth-child(even) td{background:#fafaf8}
 .tot-row td{font-weight:700;background:#f0efec;border:1px solid #ccc;padding:7px 10px}
-/* A split quote: each part is its own block, so the zebra striping that
-   reads a flat list is turned off and the part heading carries the eye. */
-.pt .part-hd td{background:#1a1a18;color:#fff;font-weight:700;font-size:10.5px;letter-spacing:1px;text-transform:uppercase;padding:6px 10px}
-.pt .part-it td{background:#fff;color:#444;font-size:10.5px;padding:4px 10px 4px 20px}
-.pt .part-sum td{background:#f0efec;font-weight:600;border-top:1px solid #bbb;padding:6px 10px}
 .footer{display:flex;justify-content:space-between;align-items:flex-end;margin-top:24px;padding-top:12px;border-top:1px solid #ccc}
 .gst-note{background:#fefce8;border:1px solid #fde68a;border-radius:6px;padding:8px 12px;font-size:11px;margin-top:6px;font-weight:600}
 @media print{button{display:none}body{padding:16px}.pt,.ct{break-inside:avoid}h2{break-after:avoid}.footer{break-inside:avoid}}
@@ -179,15 +158,9 @@ ${coatBody ? `<h2>Coating System</h2>
   <li>Final walkthrough inspection with client prior to sign-off</li>
 </ul>
 <h2>Pricing</h2>
-<table class="pt"><thead><tr><th style="width:90px">Qty</th><th>Description</th><th style="width:110px">Price</th><th style="width:110px">Total</th></tr></thead>
+<table class="pt"><thead><tr><th style="width:55px">Qty</th><th>Description</th><th style="width:110px">Price</th><th style="width:110px">Total</th></tr></thead>
 <tbody>
-${split
-  ? sections.map(p => `<tr class="part-hd"><td colspan="4">${esc(p.label)}</td></tr>`
-      + p.items.map(it => `<tr class="part-it"><td>${esc(it.qty)}</td><td>${esc(it.desc)}</td><td></td><td></td></tr>`).join('')
-      + `<tr class="part-sum"><td></td><td>${esc(p.label)} — labour &amp; materials</td>`
-      + `<td style="text-align:right">${money(p.total)}</td>`
-      + `<td style="text-align:right;font-weight:700">${money(p.total)}</td></tr>`).join('')
-  : o.lines.map(l => `<tr><td>1</td><td>${esc(l.desc)}</td><td style="text-align:right">${money(l.total)}</td><td style="text-align:right;font-weight:600">${money(l.total)}</td></tr>`).join('')}
+${o.lines.map(l => `<tr><td>1</td><td>${esc(l.desc)}</td><td style="text-align:right">${money(l.total)}</td><td style="text-align:right;font-weight:600">${money(l.total)}</td></tr>`).join('')}
 </tbody>
 <tfoot>
 <tr><td colspan="2"></td><td style="text-align:right;padding:7px 10px;border:1px solid #ddd;font-weight:700">Total ex GST</td><td class="tot-row">${money(exGST)}</td></tr>

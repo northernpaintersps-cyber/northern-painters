@@ -37,12 +37,17 @@ import {
   buildQuoteHTML, defaultQuoteNo, surfacePrepFor,
 } from '@/lib/quoteDoc'
 import {
-  splitQuote, presetParts, quotedKeys, newPart, partLines, partSections, scaleTo,
+  splitQuote, presetParts, quotedKeys, newPart, partLines, scaleTo,
   assignKey, absorbUnassigned, looseKeys,
   autoLandsOn, stepLabour,
   type PartDef, type SplitBy,
 } from '@/lib/quoteSplit'
 import { useRateCard, cardHoursPerUnit, cardSummary } from '@/lib/rateCard'
+import {
+  newSection, combinePieces, coatRowsFor, piecePrice, unpricedSections,
+  type QuoteSection, type QuotePiece,
+} from '@/lib/quoteSections'
+import QuoteSectionTabs from '@/components/QuoteSectionTabs'
 import { Plus, Trash2, Loader2, Sparkles, Save, ClipboardList, Settings2, FileText, HardDrive, Image as ImageIcon, Ruler, Hammer, RefreshCw, FileDown, Lock, ArrowUp, ArrowDown, Check, CopyPlus, ListChecks, Download, Users, Info, AlertTriangle, X } from 'lucide-react'
 
 type Row = Record<string, any>
@@ -374,6 +379,10 @@ export default function QuotingTool() {
   const [showRates, setShowRates] = useState(false)
   const [quoteId, setQuoteId] = useState<string | null>(null)
   const [quoteNo, setQuoteNo] = useState('')
+  // Sections: empty means an ordinary single-build quote, which is what most
+  // quotes are. Nothing about the builder changes until one is added.
+  const [sections, setSections] = useState<QuoteSection[]>([])
+  const [activeSec, setActiveSec] = useState('')
 
   // Reopen a saved quote
   useEffect(() => {
@@ -383,6 +392,7 @@ export default function QuotingTool() {
       sessionStorage.removeItem('np_reopen_quote')
       const d = JSON.parse(raw)
       restoreState(d)
+      restoreSections(d)
       setQuoteId(d._quoteId ?? null)
     } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1206,13 +1216,16 @@ export default function QuotingTool() {
   const saveJob = useMutation({
     mutationFn: async () => {
       const id = nextJobId(jobs.map(j => j.id))
-      const agreed = quotePrice
+      // A sectioned quote converts at the sum of its sections, not at
+      // whichever section happened to be on screen.
+      const all = sections.length ? combinePieces(sectionPieces()) : null
+      const agreed = all ? all.total : quotePrice
       const { error } = await (supabase.from('np_jobs') as any).upsert({
         id, user_id: user!.id,
         client, address, type: jobType, terms,
         job_desc: `${jobType} — ${substrateLines.split('\n').slice(0, 3).join('; ')}`,
         status: 'Not Started', quote_status: 'Quote Created',
-        quote_ex_gst: Math.round(subtotal),
+        quote_ex_gst: Math.round(all ? all.total : subtotal),
         agreed_ex_gst: Math.round(agreed),
         est_labour_ex: Math.round(labourCost),
         est_materials_ex: Math.round(materials.total + consEffective),
@@ -1319,10 +1332,114 @@ export default function QuotingTool() {
     setLaBufD(d.laBufD ?? 0); setLaBufH(d.laBufH ?? 0); setLaRates(d.laRates ?? [])
   }
 
+  // ── Sections: several whole builds in one quote ──────────
+  //
+  // The builder holds exactly one build at a time, in the ~45 pieces of state
+  // above. A section is that state put away under a name. Switching tabs
+  // captures what is on screen into the outgoing section and restores the
+  // incoming one, so there is never a second copy of a build to disagree with
+  // the first. captureState/restoreState already had to be a faithful pair for
+  // drafts to work; tests/capturecheck.ts holds them to it, because a field
+  // capture saves and restore ignores would go missing on a tab switch with
+  // nothing to show that it had.
+
+  /** What the build on screen has come to, for the tab bar and the document. */
+  const liveSummary = () => ({
+    price: piecePrice(lockedPrice, subtotal),
+    days: Number(days.toFixed(2)),
+    coatRows: coatRowsFor(substrates, finishSpecs),
+  })
+
+  /** The sections as they should be saved: the live one folded back in. */
+  const packSections = (): QuoteSection[] =>
+    sections.map(sec => sec.id === activeSec
+      ? { ...sec, state: captureState(), summary: liveSummary() }
+      : sec)
+
+  function restoreSections(d: any) {
+    const list: QuoteSection[] = Array.isArray(d?.sections) ? d.sections : []
+    setSections(list)
+    setActiveSec(list.some(x => x.id === d?.activeSec) ? d.activeSec : list[0]?.id ?? '')
+  }
+
+  /**
+   * Restore a section without disturbing what belongs to the quote.
+   *
+   * The client, the site and the terms are the quote's, not a section's:
+   * there is one client and one address however many sections the work is
+   * priced in. Letting a section carry its own would mean a blank client on
+   * a new section, and the saved row taking its client from whichever section
+   * happened to be on screen.
+   */
+  function enterSection(state: Record<string, any> | null) {
+    restoreState((state ?? {}) as any)
+    setClient(client); setAddress(address); setTerms(terms); setJobType(jobType)
+  }
+
+  function switchSection(id: string) {
+    if (id === activeSec) return
+    const target = sections.find(x => x.id === id)
+    if (!target) return
+    setSections(packSections())
+    // A section never built yet restores from an empty object, which is the
+    // same path a new quote takes — defaults, not the last section's numbers
+    // left behind to be mistaken for this one's.
+    enterSection(target.state)
+    setActiveSec(id)
+  }
+
+  function addSection() {
+    const name = prompt('Name this section — Interior, Exterior, Stage 1…')?.trim()
+    if (!name) return
+    const fresh = newSection(name)
+    if (!sections.length) {
+      // Turning a plain quote into a sectioned one: what is already built
+      // becomes the first section rather than being thrown away.
+      const first = { ...newSection(jobType || 'Section 1'), state: null, summary: liveSummary() }
+      setSections([{ ...first, state: captureState() }, fresh])
+      enterSection(null)
+      setActiveSec(fresh.id)
+      return
+    }
+    setSections([...packSections(), fresh])
+    enterSection(null)
+    setActiveSec(fresh.id)
+  }
+
+  const renameSection = (id: string, label: string) =>
+    setSections(list => list.map(x => (x.id === id ? { ...x, label } : x)))
+
+  function removeSection(id: string) {
+    const gone = sections.find(x => x.id === id)
+    if (!gone) return
+    if (!confirm(`Remove "${gone.label}" and everything built in it? This cannot be undone.`)) return
+    const rest = sections.filter(x => x.id !== id)
+    if (id !== activeSec) { setSections(rest.map(x => (x.id === activeSec ? { ...x, state: captureState(), summary: liveSummary() } : x))); return }
+    // Removing the section on screen leaves the builder showing whichever
+    // section takes its place, not a blank form the estimator has to work out.
+    const next = rest[0]
+    if (!next) { setSections([]); setActiveSec(''); return }
+    setSections(rest)
+    enterSection(next.state)
+    setActiveSec(next.id)
+  }
+
+  /** Every section as a piece, the live one from what is on screen. */
+  const sectionPieces = (): QuotePiece[] =>
+    sections.map(sec => {
+      const sum = sec.id === activeSec ? liveSummary() : sec.summary
+      return { label: sec.label, price: sum?.price ?? 0, days: sum?.days ?? 0, coatRows: sum?.coatRows ?? [] }
+    })
+
   // ── Lock & Save — the permanent record, not a draft ──────
   const lockAndSave = useMutation({
     mutationFn: async () => {
       const price = quotePrice
+      // A sectioned quote is worth the sum of its sections, and takes as long
+      // as all of them together: the list columns have to say that, or Saved
+      // Quotes shows the interior's price for a job that is interior and
+      // exterior both.
+      const all = sections.length ? combinePieces(sectionPieces()) : null
       const row = {
         id: quoteId ?? genId('QT-'),
         user_id: user!.id,
@@ -1332,15 +1449,15 @@ export default function QuotingTool() {
         // not the mechanism. Rows already saying Locked read as Created.
         status: typeof lockedPrice === 'number' && lockedPrice > 0 ? 'Created' : 'Draft',
         locked_price: typeof lockedPrice === 'number' && lockedPrice > 0 ? lockedPrice : null,
-        quote_ex_gst: Math.round(subtotal),
+        quote_ex_gst: Math.round(all ? all.total : subtotal),
         labour_cost: Math.round(labourCost),
         materials_cost: Math.round(materials.total),
         consumables: Math.round(consEffective),
         equipment: Math.round(equipTotal),
         total_hours: Number(totalHours.toFixed(2)),
-        est_days: Number(days.toFixed(2)),
+        est_days: Number((all ? all.days : days).toFixed(2)),
         estimate_text: estimate || null,
-        state: captureState(),
+        state: { ...captureState(), sections: packSections(), activeSec },
         locked_at: typeof lockedPrice === 'number' && lockedPrice > 0 ? new Date().toISOString() : null,
         updated_at: new Date().toISOString(),
       }
@@ -1361,12 +1478,15 @@ export default function QuotingTool() {
   })
 
   function saveDraft() {
-    const draft = { id: genId('qd'), savedAt: new Date().toISOString(), ...captureState() }
+    const draft = {
+      id: genId('qd'), savedAt: new Date().toISOString(),
+      ...captureState(), sections: packSections(), activeSec,
+    }
     const next = [draft, ...drafts.filter(d => d.client !== client || d.jobType !== jobType)].slice(0, 20)
     saveDrafts.mutate(next)
   }
 
-  const loadDraft = restoreState
+  const loadDraft = (d: Row) => { restoreState(d); restoreSections(d) }
 
   function clearAll() {
     if (!confirm('Start a new quote? Unsaved changes will be lost.')) return
@@ -1383,44 +1503,34 @@ export default function QuotingTool() {
     setBufDays(0); setBufHrs(0); setTravelCost(0); setPaintRows([])
     setLaHpd(rates.hpd); setLaPrep(0); setLaTop(0); setLaBufD(0); setLaBufH(0); setLaRates([])
     setQuoteId(null); setQuoteNo('')
+    setSections([]); setActiveSec('')
   }
 
   function exportQuote() {
     const w = window.open('', '_blank')
     if (!w) return
     const price = quotePrice
-    // V16 getCoatRows(): the system is the finish, the coats the top-coat count,
-    // and exterior substrates are suffixed "(ext)". This app has no per-substrate
-    // undercoat field, so no "N + M" coats string arises.
-    const coatRows = SUBSTRATES.filter(s => (totals[s.key] ?? 0) > 0).map(s => {
-      const c = coatOf(substrates, s.key)
-      const hasUC = c.uc !== 'None'
-      const spec = finishSpecs[s.key]
-      // Name what the architect specified, with the colour, so the client sees
-      // their own schedule reflected back.
-      const mat = (spec?.product || s.paint) + (spec?.colour ? ` — ${spec.colour}` : '')
-      // Which priced group this surface sits in, so a client reading
-      // "Exterior $11,500" can see what that price covers.
-      const part = splitting
-        ? shownParts.find(x => x.keys.includes(s.key))?.label
-        : undefined
-      return s.group === 'Specialty'
-        ? { sub: s.label, sys: `${c.fin} system`, coats: String(c.topCoats), app: c.app, mat, part }
-        : {
-            part,
-            sub: s.group === 'Exterior' ? `${s.label} (ext)` : s.label,
-            sys: hasUC ? `${c.uc} undercoat (${c.ucApp}) + ${c.fin}` : c.fin,
-            coats: hasUC ? `${c.ucCoats} + ${c.topCoats}` : String(c.topCoats),
-            app: c.app,
-            mat,
-          }
-    })
+    // Which priced group a surface sits in, so a client reading
+    // "Exterior $11,500" can see what that price covers.
+    const partFor = splitting
+      ? (key: string) => shownParts.find(x => x.keys.includes(key))?.label
+      : undefined
+    // Sections are whole builds, so the document is assembled from all of
+    // them: one price line each, and everything else — schedule, scope,
+    // terms, duration — merged, because the client is buying one job.
+    const all = sections.length ? combinePieces(sectionPieces()) : null
+    const unpriced = all ? unpricedSections(packSections(), '') : []
+    if (unpriced.length && !confirm(
+      `${unpriced.join(' and ')} has no price yet and will be left out of the PDF. Print anyway?`
+    )) { w.close(); return }
+    const coatRows = all ? all.coatRows : coatRowsFor(substrates, finishSpecs, partFor)
+    const dur = all ? all.days : days
 
     w.document.write(buildQuoteHTML({
       docType: terms === 'Estimate' ? 'Estimate' : 'Quotation',
       to: client, proj: jobType, jobType, site: address,
       qno: quoteNo || defaultQuoteNo(),
-      dur: days ? `${days.toFixed(1)} days` : '',
+      dur: dur ? `${dur.toFixed(1)} days` : '',
       // The client-facing document carries the standard wording, not the internal
       // AI estimate or the measured takeoff -- exactly as V16's export defaults do.
       coatRows,
@@ -1429,10 +1539,9 @@ export default function QuotingTool() {
       // when there is a split: each part prints what it covers under its own
       // heading, so the client can read the interior quote and the exterior
       // quote without them being two documents.
-      lines: splitting
-        ? partLines(shownParts)
+      lines: all ? all.lines
+        : splitting ? partLines(shownParts)
         : [{ desc: `${jobType} (labour & materials)`, total: price }],
-      sections: splitting ? partSections(shownParts, substrates, unitLabel) : undefined,
       biz,
       origin: window.location.origin,
     }))
@@ -1447,8 +1556,19 @@ export default function QuotingTool() {
         <div className="flex gap-2 flex-wrap">
           <button onClick={saveDraft} className={BTN_P}><Save size={13} /> Save Draft</button>
           <button onClick={() => setShowRates(s => !s)} className={BTN}><Settings2 size={13} /> Rates</button>
+          {!sections.length && (
+            <button onClick={addSection} className={BTN} title="Build the interior and the exterior separately, in one quote">
+              <CopyPlus size={13} /> Split into sections
+            </button>
+          )}
         </div>
       </div>
+
+      <QuoteSectionTabs
+        sections={sections} activeId={activeSec} livePrice={piecePrice(lockedPrice, subtotal)}
+        onSelect={switchSection} onAdd={addSection}
+        onRename={renameSection} onRemove={removeSection}
+      />
 
       {drafts.length > 0 && (
         <div className="flex gap-2 flex-wrap items-center mb-3 px-3.5 py-2.5 bg-[#f0fdf4] rounded-[10px] border border-[#86efac]">

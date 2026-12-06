@@ -17,9 +17,7 @@
 // every group's price is its own work, AND the groups sum to exactly what the
 // quote would have charged undivided.
 
-import {
-  SUB_BY_KEY, substrateTotals, type SubEntry, type SubGroup, type SubUnit,
-} from '@/lib/substrates'
+import { SUB_BY_KEY, substrateTotals, type SubEntry, type SubGroup } from '@/lib/substrates'
 import { serviceFor, SERVICES } from '@/lib/quoteData'
 import { genId } from '@/lib/utils'
 
@@ -465,52 +463,6 @@ export function autoLandsOn(
 /** The pricing lines the document prints. */
 export const partLines = (parts: PricedPart[]): Array<{ desc: string; total: number }> =>
   parts.map(p => ({ desc: p.label, total: p.total }))
-
-// ── What the client's document prints ───────────────────────
-
-/** One priced section of the quote: a part, what it covers, its price. */
-export interface PartSection {
-  label: string
-  /** The surfaces this part covers, as the client reads them. */
-  items: { desc: string; qty: string }[]
-  total: number
-}
-
-/**
- * Each part as its own block of the quote.
- *
- * A client who asked for interior and exterior priced separately is asking a
- * question — "what am I buying for the eleven thousand?" — and a single line
- * reading "Interior $11,500" does not answer it. The surfaces go underneath
- * their own part, so each part reads as a quote in its own right while the
- * document stays one document with one total.
- *
- * The price sits on the part, not on each surface. A per-surface price turns
- * a quote into a menu — the client removes the doors, the prep and the set-up
- * do not get cheaper, and the job is underpriced by the difference. Parts are
- * the granularity that was actually asked for and the granularity that can be
- * honoured.
- */
-export function partSections(
-  parts: PricedPart[],
-  substrates: Record<string, SubEntry>,
-  unitText: (unit: SubUnit) => string = u => u,
-): PartSection[] {
-  const totals = substrateTotals(substrates)
-  return parts.map(p => ({
-    label: p.label,
-    items: p.keys
-      .filter(k => (totals[k] ?? 0) > 0)
-      .map(k => {
-        const sub = SUB_BY_KEY[k]
-        return {
-          desc: sub?.label ?? k,
-          qty: `${totals[k]} ${unitText(sub?.unit ?? 'sqm')}`,
-        }
-      }),
-    total: p.total,
-  }))
-}
 
 // ── Keeping the parts in step while the quote is being typed ─
 
