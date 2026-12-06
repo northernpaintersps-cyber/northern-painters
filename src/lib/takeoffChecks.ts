@@ -49,7 +49,12 @@ export function checkTakeoff(
     (out[key] ??= []).push({ level, text })
   }
 
-  const qty = (key: string) => rows.find(r => r.key === key)?.qty ?? 0
+  // Summed, not the first match: one substrate now arrives as several rows
+  // when a renovation splits it into existing and new. Taking the first would
+  // have compared a third of the ceiling area against the floor area and
+  // warned about every renovation that was measured correctly.
+  const qty = (key: string) =>
+    rows.reduce((t, r) => (r.key === key ? t + (Number(r.qty) || 0) : t), 0)
   const has = (key: string) => rows.some(r => r.key === key)
 
   for (const row of rows) {

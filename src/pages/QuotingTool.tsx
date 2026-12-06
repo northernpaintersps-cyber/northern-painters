@@ -19,9 +19,11 @@ import {
 import {
   SUBSTRATES, SUB_BY_KEY, emptySubstrates, normaliseSubstrates,
   substrateLines as buildSubLines, substrateTotals, subTotal, newSubLine,
-  coatOf, unitLabel, paintedArea, type SubEntry, type SubLine, type FinishSpec,
+  coatOf, coatedLines, lineCoat, hasMixedCoats, unitLabel, paintedArea, type Condition,
+  type SubEntry, type SubLine, type FinishSpec,
 } from '@/lib/substrates'
 import SubstratePicker from '@/components/SubstratePicker'
+import { applyTakeoffLines, applyTakeoffTotals, rowLabel, type TakeoffLine } from '@/lib/takeoffApply'
 import { roomTotals, roomsTotal, roomQuantities, type Room } from '@/lib/roomCalc'
 import { buildJobRates, serviceRates } from '@/lib/jobRates'
 import ScopePanel from '@/components/ScopePanel'
@@ -442,6 +444,8 @@ export default function QuotingTool() {
     if (estimate && !autoSwitched.current) { autoSwitched.current = true; setRightTab('estimate') }
   }, [estimate])
   const totals = useMemo(() => substrateTotals(substrates), [substrates])
+  /** A renovation: existing and new work on the same substrates. */
+  const isMixed = !!serviceFor(jobType).mixed
 
   // V16 PROD_RATES baseline — a sanity figure next to the AI's hours
   const baselineHours = useMemo(
@@ -549,20 +553,10 @@ export default function QuotingTool() {
     const litresFor: Record<string, Record<string, number>> = {}
     const lib: any[] = biz?.paint_products ?? []
     SUBSTRATES.forEach(sub => {
-      const q = totals[sub.key] ?? 0
-      if (q <= 0) return
       // A specified product is what gets bought, so it is what gets priced.
       const want = finishSpecs[sub.key]?.product || sub.paint
       const hit = matchProduct(want, lib)
       const coverage = hit?.coverage ?? 12
-      // Lineal metres and counts become a painted area through each
-      // substrate's own girth, not one blanket figure for all of them.
-      const m2 = paintedArea(sub.key, q)
-      // Coats now come from the substrate's own settings, undercoats included.
-      // Top coats and undercoat are counted separately because they can be
-      // applied differently — a sprayed undercoat under brushed top coats is
-      // the normal new-build sequence — and spraying covers less per litre.
-      const c = coatOf(substrates, sub.key)
 
       const add = (product: string, litres: number, cov: number) => {
         if (litres <= 0) return
@@ -576,16 +570,29 @@ export default function QuotingTool() {
         litresFor[name][sub.key] = (litresFor[name][sub.key] ?? 0) + litres
       }
 
-      add(want, (m2 * c.topCoats) / coverageFor(coverage, c.app), coverage)
+      // Line by line, not substrate by substrate. On a renovation the same
+      // substrate holds six existing doors and three new ones, and the new
+      // ones want a primer the existing ones do not — priced off one coating
+      // for the whole substrate, that primer is either bought for all nine
+      // or for none of them, and both answers are wrong at the till.
+      for (const { qty, coat: c } of coatedLines(substrates, sub.key)) {
+        // Lineal metres and counts become a painted area through each
+        // substrate's own girth, not one blanket figure for all of them.
+        const m2 = paintedArea(sub.key, qty)
+        // Top coats and undercoat are counted separately because they can be
+        // applied differently — a sprayed undercoat under brushed top coats is
+        // the normal new-build sequence — and spraying covers less per litre.
+        add(want, (m2 * c.topCoats) / coverageFor(coverage, c.app), coverage)
 
-      // Undercoat is its own product. Adding its litres to the top coat's
-      // bucket put a third of a new build's paint under the finish name, and
-      // bought it at the finish price.
-      if (c.uc !== 'None' && c.ucCoats > 0) {
-        const ucName = UNDERCOAT_PRODUCTS[c.uc] ?? 'Undercoat'
-        const ucHit = matchProduct(ucName, lib)
-        const ucCov = ucHit?.coverage ?? 12
-        add(ucName, (m2 * c.ucCoats) / coverageFor(ucCov, c.ucApp), ucCov)
+        // Undercoat is its own product. Adding its litres to the top coat's
+        // bucket put a third of a new build's paint under the finish name, and
+        // bought it at the finish price.
+        if (c.uc !== 'None' && c.ucCoats > 0) {
+          const ucName = UNDERCOAT_PRODUCTS[c.uc] ?? 'Undercoat'
+          const ucHit = matchProduct(ucName, lib)
+          const ucCov = ucHit?.coverage ?? 12
+          add(ucName, (m2 * c.ucCoats) / coverageFor(ucCov, c.ucApp), ucCov)
+        }
       }
     })
     const rows = Object.values(products).map(p => {
@@ -743,8 +750,13 @@ export default function QuotingTool() {
    * straight into the form, so a misread scale reached the quote with nothing
    * in between.
    */
+  // One row per line of work, not per substrate: a renovation returns the
+  // same key twice, six existing and three new, and they are reviewed and
+  // ticked separately because they are separately wrong.
   type ReviewRow = {
+    id: string
     key: string; label: string; unit: string
+    type: string; cond: Condition
     proposed: number; value: number; current: number
     take: boolean; basis: string; confidence: string
     sheets: string[]; warnings: Warning[]
@@ -752,20 +764,12 @@ export default function QuotingTool() {
 
   /** Tick a substrate on and set its quantity, keeping any typed lines intact. */
   function applyQuantities(next: Record<string, number>) {
-    setSubstrates(prev => {
-      const out = { ...prev }
-      Object.entries(next).forEach(([key, qty]) => {
-        if (!(key in out) || !(qty > 0)) return
-        const entry = out[key]
-        const lines = entry.lines.length ? [...entry.lines] : [newSubLine()]
-        lines[0] = { ...lines[0], qty }
-        // Spread the entry: a bare { inc, lines } dropped `coat`, so setting up
-        // the coating and then running extract or the room calculator silently
-        // reset it to the substrate defaults.
-        out[key] = { ...entry, inc: true, lines }
-      })
-      return out
-    })
+    setSubstrates(prev => applyTakeoffTotals(prev, next))
+  }
+
+  /** The same, for a takeoff split by type and by existing / new. */
+  function applyTakeoffRows(rows: TakeoffLine[]) {
+    setSubstrates(prev => applyTakeoffLines(prev, rows))
   }
 
   /** Change one line of one substrate, leaving the coating and the rest alone. */
@@ -862,13 +866,20 @@ export default function QuotingTool() {
       const res = await extractQuantities(apiKey, docs, siteNotes, setExtractStage)
       setExtractRes(res)
       const warnings = checkTakeoff(res.quantities, { totalFloorArea: res.totalFloorArea })
-      setReview(res.quantities.map(q => {
+      setReview(res.quantities.map((q, i) => {
         const sub = SUB_BY_KEY[q.key]
         const ws = warnings[q.key] ?? []
+        const cond = (q.condition ?? '') as Condition
         return {
+          // The key is no longer unique — a renovation returns it twice —
+          // so the row needs an identity of its own or editing one row
+          // edits both.
+          id: `${q.key}|${(q.type ?? '').toLowerCase()}|${cond}|${i}`,
           key: q.key,
-          label: sub?.label ?? q.key,
+          label: rowLabel(sub?.label ?? q.key, q.type, cond),
           unit: unitLabel(sub?.unit ?? 'sqm'),
+          type: q.type ?? '',
+          cond,
           proposed: q.qty,
           value: q.qty,
           current: subTotal(substrates[q.key]),
@@ -912,15 +923,16 @@ export default function QuotingTool() {
   /** Write the ticked rows into the substrates, then clear the review. */
   function applyReview() {
     if (!review) return
-    const next: Record<string, number> = {}
-    review.forEach(r => { if (r.take && r.value > 0) next[r.key] = r.value })
-    applyQuantities(next)
+    const rows = review
+      .filter(r => r.take && r.value > 0)
+      .map(r => ({ key: r.key, qty: r.value, type: r.type, cond: r.cond }))
+    applyTakeoffRows(rows)
     setReview(null)
-    setApplied(Object.keys(next).length)
+    setApplied(rows.length)
   }
 
-  const setRow = (key: string, patch: Partial<ReviewRow>) =>
-    setReview(rs => rs?.map(r => (r.key === key ? { ...r, ...patch } : r)) ?? null)
+  const setRow = (id: string, patch: Partial<ReviewRow>) =>
+    setReview(rs => rs?.map(r => (r.id === id ? { ...r, ...patch } : r)) ?? null)
 
   function applyRooms() {
     applyQuantities(roomQuantities(rooms))
@@ -943,6 +955,12 @@ export default function QuotingTool() {
     setPrepLevels(defaultPrepLevels(next))
     // applyNewBuildCoats already sprays each interior substrate; the global
     // setMethod('spray') beside it was the redundant half of the same thing.
+    //
+    // A renovation is deliberately excluded. Priming every substrate is right
+    // for a new build and wrong for a house where most of the work is going
+    // over sound paint — on a renovation the primer belongs to the lines
+    // marked new, and putting it on the substrate would buy it for all of
+    // them.
     if (serviceFor(next).newBuild) applyNewBuildCoats(next)
   }
 
@@ -1595,17 +1613,17 @@ export default function QuotingTool() {
                     const err = hasError(r.warnings)
                     const warn = !err && r.warnings.length > 0
                     return (
-                      <div key={r.key} className="px-3 py-1.5 border-t border-black/[0.06] first:border-t-0"
+                      <div key={r.id} className="px-3 py-1.5 border-t border-black/[0.06] first:border-t-0"
                         style={{
                           borderLeft: `3px solid ${err ? '#dc2626' : warn ? '#f59e0b' : 'transparent'}`,
                           background: err ? '#fef2f2' : warn ? '#fffbeb' : undefined,
                         }}>
                         <div className="flex items-center gap-2 flex-wrap">
                           <input type="checkbox" checked={r.take} className="w-4 h-4 accent-blue-600 shrink-0"
-                            onChange={e => setRow(r.key, { take: e.target.checked })} />
+                            onChange={e => setRow(r.id, { take: e.target.checked })} />
                           <span className="text-xs font-medium flex-1 min-w-[110px]">{r.label}</span>
                           <input type="number" value={r.value} min={0}
-                            onChange={e => setRow(r.key, { value: parseFloat(e.target.value) || 0 })}
+                            onChange={e => setRow(r.id, { value: parseFloat(e.target.value) || 0 })}
                             className="w-20 px-1.5 py-0.5 border border-black/[0.18] rounded-[5px] text-[11px] text-right bg-white focus:outline-none" />
                           <span className="text-[10px] text-[#666] w-10">{r.unit}</span>
                           <span className="text-[10px] text-[#666] w-20 text-right">
@@ -1815,6 +1833,7 @@ export default function QuotingTool() {
               site visit uses, so a visit's takeoff lands here unchanged.
             </div>
             <SubstratePicker value={substrates} onChange={setSubstrates} showCoating highlight={highlightKey}
+              mixed={isMixed}
               groups={allSubs ? undefined : serviceGroups(jobType)} />
             {Object.keys(totals).length > 0 && (
               <div className="mt-3 pt-2.5 border-t border-black/[0.12] text-[11px] text-[#666]">

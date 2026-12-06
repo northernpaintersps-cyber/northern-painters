@@ -256,7 +256,37 @@ export const GROUP_BG: Record<SubGroup, string> = {
 // French / solid / panel, each with its own quantity. Both the site visit
 // and the quote builder use this shape, so a visit's takeoff transfers 1:1.
 
-export type SubLine = { id: string; type: string; qty: number; notes: string }
+/**
+ * Existing work or new work, on a line of its own.
+ *
+ * A renovation is not one or the other. The same house has six doors that
+ * were painted twenty years ago and three that arrived bare from the joiner,
+ * and they are not the same job: the new ones want a primer under the finish
+ * and the old ones want a sand and two coats over what is already there.
+ *
+ * It sits on the line rather than the substrate because that is where the
+ * distinction lives — "doors interior" is both of those things at once on
+ * the same quote. Blank is the old behaviour and the default: the substrate's
+ * own coating applies and nothing is assumed about the surface.
+ */
+export type Condition = '' | 'existing' | 'new'
+
+export const CONDITION_LABEL: Record<Condition, string> = {
+  '': 'Unspecified', existing: 'Existing', new: 'New',
+}
+
+export type SubLine = {
+  id: string; type: string; qty: number; notes: string
+  /** Existing surface or new work. Blank leaves the substrate's coating alone. */
+  cond?: Condition
+  /**
+   * This line's own coating, overriding both the substrate's and whatever
+   * the condition implies. Only the fields actually overridden are stored,
+   * so a line that just wants one more top coat does not freeze the rest of
+   * the settings against later changes to the substrate.
+   */
+  coat?: Partial<CoatSettings>
+}
 export type SubEntry = { inc: boolean; lines: SubLine[]; coat?: CoatSettings }
 
 // ── Per-substrate coating settings (V16 qapp/quc/qucapp/qfin/qucc/qtop/qcol) ──
@@ -289,9 +319,69 @@ export const defaultCoat = (s: Substrate | undefined): CoatSettings => ({
 export const coatOf = (subs: Record<string, SubEntry>, key: string): CoatSettings =>
   subs?.[key]?.coat ?? defaultCoat(SUB_BY_KEY[key])
 
+
+/**
+ * What a condition implies about the coating, over the substrate's own.
+ *
+ * New work gets a primer: bare timber, MDF and fibre cement all drink the
+ * first coat, and a finish laid straight onto them is the commonest way a
+ * new-build repaint fails in its first year. Existing work does not — it is
+ * already sealed, and an undercoat over sound paint is a coat nobody is
+ * paying for.
+ *
+ * The substrate's own undercoat wins where one is set, because an estimator
+ * who has chosen shellac for a stain-blocking job means it on the new work
+ * too. This only fills in the choice nobody has made.
+ */
+export function conditionCoat(base: CoatSettings, cond: Condition | undefined): CoatSettings {
+  if (cond === 'new') {
+    return {
+      ...base,
+      uc: base.uc === 'None' ? 'Acrylic' : base.uc,
+      ucCoats: Math.max(1, base.ucCoats || 0),
+    }
+  }
+  if (cond === 'existing') return { ...base, uc: 'None', ucCoats: 0 }
+  return base
+}
+
+/**
+ * The coating one line is actually painted with.
+ *
+ * Three layers, narrowest last: the substrate's settings, what the line's
+ * condition implies, then anything set on the line itself. A quote with no
+ * conditions and no line overrides resolves to exactly what it always did.
+ */
+export function lineCoat(
+  subs: Record<string, SubEntry> | undefined, key: string, line: SubLine | undefined,
+): CoatSettings {
+  const base = coatOf(subs ?? {}, key)
+  const withCond = conditionCoat(base, line?.cond)
+  return line?.coat ? { ...withCond, ...line.coat } : withCond
+}
+
+/** A substrate's lines that carry quantity, each with the coating it gets. */
+export function coatedLines(
+  subs: Record<string, SubEntry> | undefined, key: string,
+): Array<{ line: SubLine; qty: number; coat: CoatSettings }> {
+  const entry = subs?.[key]
+  if (!entry?.inc) return []
+  return (entry.lines ?? [])
+    .map(line => ({ line, qty: Number(line.qty) || 0, coat: lineCoat(subs, key, line) }))
+    .filter(r => r.qty > 0)
+}
+
+/** True where the lines of a substrate do not all get the same coating. */
+export function hasMixedCoats(subs: Record<string, SubEntry> | undefined, key: string): boolean {
+  const rows = coatedLines(subs, key)
+  if (rows.length < 2) return false
+  const first = JSON.stringify(rows[0].coat)
+  return rows.some(r => JSON.stringify(r.coat) !== first)
+}
+
 let lineSeq = 0
 export const newSubLine = (): SubLine =>
-  ({ id: `ln${Date.now().toString(36)}${lineSeq++}`, type: '', qty: 0, notes: '' })
+  ({ id: `ln${Date.now().toString(36)}${lineSeq++}`, type: '', qty: 0, notes: '', cond: '' })
 
 export const emptySubstrates = (): Record<string, SubEntry> =>
   Object.fromEntries(SUBSTRATES.map(s => [s.key, { inc: false, lines: [newSubLine()], coat: defaultCoat(s) }]))
@@ -329,6 +419,10 @@ export function normaliseSubstrates(raw: any): Record<string, SubEntry> {
           ...newSubLine(),
           type: l.type ?? '',
           notes: l.notes ?? '',
+          // Quotes saved before conditions existed have neither, and read
+          // back as what they were: the substrate's coating, unqualified.
+          cond: (l.cond === 'new' || l.cond === 'existing') ? l.cond : '',
+          ...(l.coat && typeof l.coat === 'object' ? { coat: { ...l.coat } } : {}),
           // older lines split the number across sqm / lm / qty
           qty: Number(l.qty ?? 0) || Number(l.sqm ?? 0) || Number(l.lm ?? 0) || 0,
         }))
