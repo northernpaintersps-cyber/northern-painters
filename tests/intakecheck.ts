@@ -13,7 +13,7 @@
 
 import {
   matchJob, intakeRow, failedRow, flagDuplicates, toMaterial, counts,
-  problemWith, readyToApprove, CONFIDENT, activeJobs, jobsForPicker,
+  problemWith, readyToApprove, CONFIDENT, activeJobs, jobsForPicker, matchableJobs,
 } from '@/lib/materialIntake'
 
 let fail = 0
@@ -22,11 +22,13 @@ const near = (a: number, b: number, tol = 0.005) => Math.abs(a - b) < tol
 const eq = (a: number, b: number, m: string) =>
   ok(near(a, b), `${m} — got ${a.toFixed(2)}, want ${b.toFixed(2)}`)
 
+// Statuses matter now: intakeRow only suggests work that is running or
+// about to be, so a fixture without one is not a candidate at all.
 const jobs = [
-  { id: 'NP-0059', client: 'Cath and Andrew', address: '12 Bay St, Byron Bay NSW' },
-  { id: 'NP-0073', client: 'JHT Built', address: '120 Bay St, Byron Bay NSW' },
-  { id: 'NP-7142', client: 'Amplify Building', address: '11 Alexander Ct, Lennox Head' },
-  { id: 'NP-9436', client: 'Eli & Alister', address: '3 Kenzi Rise, Nimbin' },
+  { id: 'NP-0059', client: 'Cath and Andrew', address: '12 Bay St, Byron Bay NSW', status: 'In Progress' },
+  { id: 'NP-0073', client: 'JHT Built', address: '120 Bay St, Byron Bay NSW', status: 'Scheduled' },
+  { id: 'NP-7142', client: 'Amplify Building', address: '11 Alexander Ct, Lennox Head', status: 'In Progress' },
+  { id: 'NP-9436', client: 'Eli & Alister', address: '3 Kenzi Rise, Nimbin', status: 'Scheduled' },
 ]
 
 // ── Matching a job to a delivery address ────────────────────
@@ -323,7 +325,8 @@ const jobs = [
 // ── intakeRow carries it through ────────────────────────────
 {
   const r = intakeRow({ supplier: 'Dulux', job_address: '5 Short St', date: '2026-11-02' },
-                      'f.pdf', [{ id: 'A', address: '5 Short St' }, { id: 'B', address: '5 Short St' }],
+                      'f.pdf', [{ id: 'A', address: '5 Short St', status: 'In Progress' },
+                                { id: 'B', address: '5 Short St', status: 'In Progress' }],
                       'k', new Set(['B']))
   ok(r.job_id === 'B', 'a row filled in by the tie-break is ready to approve')
 }
@@ -336,6 +339,46 @@ const jobs = [
   ok(['NP-9436', 'NP-7142'].includes(String(ordered[1].id)), 'both of them')
   ok(!['NP-9436', 'NP-7142'].includes(String(ordered[2].id)), 'then the rest')
   ok(jobsForPicker(jobs, new Set()).length === jobs.length, 'with nothing active the order is untouched')
+}
+
+// ── Only work that is on ────────────────────────────────────
+{
+  const is = (a: unknown, b: unknown, m: string) =>
+    ok(JSON.stringify(a) === JSON.stringify(b), `${m}${JSON.stringify(a) === JSON.stringify(b) ? '' : ` — got ${JSON.stringify(a)}`}`)
+
+  // Ninety jobs, and most of them finished years ago. An invoice that writes
+  // its address as a street with no number used to turn up a house painted
+  // three summers back, and a wrong job here is the error the whole review
+  // step exists to prevent.
+  const pool = [
+    { id: 'LIVE', address: '7 Mullum Rd, Mullumbimby', status: 'In Progress' },
+    { id: 'SOON', address: '9 Tincogan St, Mullumbimby', status: 'Scheduled' },
+    { id: 'DONE', address: '11 Prince St, Mullumbimby', status: 'Finished' },
+    { id: 'SHUT', address: '13 Station St, Mullumbimby', status: 'Closed' },
+    { id: 'COLD', address: '15 Burringbar St, Mullumbimby', status: 'Not Started' },
+    { id: 'BLANK', address: '17 Dalley St, Mullumbimby' },
+  ]
+  is(matchableJobs(pool).map(j => j.id), ['LIVE', 'SOON'],
+     'the matcher is given the jobs that are running or about to be')
+
+  const row = (addr: string) => intakeRow({ supplier: 'Dulux', job_address: addr }, 'f.pdf', pool)
+  is(row('7 Mullum Rd, Mullumbimby').job_id, 'LIVE', 'a job being worked is matched and filled in')
+  is(row('9 Tincogan St, Mullumbimby').job_id, 'SOON',
+     'and so is one that starts next week, because the paint is bought before the first day')
+
+  // The ones deliberately out of the pool.
+  is(row('11 Prince St, Mullumbimby').suggestion.jobId, null,
+     'a finished job is not suggested even though its address matches exactly')
+  is(row('13 Station St, Mullumbimby').suggestion.jobId, null, 'nor a closed one')
+  is(row('15 Burringbar St, Mullumbimby').suggestion.jobId, null,
+     'nor one not started, which has nobody on site to take a delivery')
+  is(row('17 Dalley St, Mullumbimby').suggestion.jobId, null,
+     'and a job with no status set is not quietly treated as live')
+
+  // Narrowed, not hidden: the invoice still has to be lodgeable against a job
+  // that was marked Finished before its last delivery docket turned up.
+  ok(jobsForPicker(pool, new Set()).some(j => j.id === 'DONE'),
+     'while the picker still lists every job, whatever its status')
 }
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed')
