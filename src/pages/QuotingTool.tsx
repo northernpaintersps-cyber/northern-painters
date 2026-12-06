@@ -324,10 +324,20 @@ export default function QuotingTool() {
   const [extraMats, setExtraMats] = useState<ExtraMat[]>([])
 
   // 6. Painters & logistics
-  const [painters, setPainters] = useState<Painter[]>([
+  /**
+   * The crew a build starts with.
+   *
+   * A function rather than a constant because each call needs its own ids,
+   * and because restoring a build with no stored crew has to land on this
+   * rather than on whatever crew was on screen a moment ago — on a quote
+   * built in sections that would be the previous section's painters, costed
+   * into this one without anybody choosing them.
+   */
+  const defaultPainters = (): Painter[] => ([
     { id: genId('p'), name: 'Painter 1', role: 'Standard', rate: rates.standard },
     { id: genId('p'), name: 'Painter 2', role: 'Standard', rate: rates.standard },
   ])
+  const [painters, setPainters] = useState<Painter[]>(defaultPainters)
   const [travelKm, setTravelKm] = useState('')
   const [equip, setEquip] = useState<Equip[]>([])
   const [logisticsNotes, setLogisticsNotes] = useState('')
@@ -1317,7 +1327,10 @@ export default function QuotingTool() {
     setPrepLevels(d.prepLevels ?? defaultPrepLevels(d.jobType ?? JOB_TYPES[0]))
     setConsPrep(d.consPrep ?? 'medium'); setConsTotal(d.consTotal ?? 0); setConsNotes(d.consNotes ?? '')
     setConsByPart(d.consByPart && typeof d.consByPart === 'object' ? d.consByPart : {})
-    setExtraMats(d.extraMats ?? []); if (d.painters?.length) setPainters(d.painters)
+    setExtraMats(d.extraMats ?? [])
+    // Never zero painters — a build with no crew prices its labour at nothing
+    // — but never the last build's crew either.
+    setPainters(d.painters?.length ? d.painters : defaultPainters())
     setTravelKm(d.travelKm ?? ''); setEquip(d.equip ?? []); setSiteNotes(d.siteNotes ?? '')
     setLogisticsNotes(d.logisticsNotes ?? ''); setEstimate(d.estimate ?? '')
     setLockedPrice(d.lockedPrice ?? ''); setRooms(d.rooms ?? [])
