@@ -17,9 +17,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ChevronLeft, ChevronRight, Camera, Play, Maximize2, X, Image as ImageIcon,
+  FileText, ExternalLink,
 } from 'lucide-react'
 import {
-  isVideo, kindOf, mediaSummary, stepIndex, swipeDir, type MediaLike,
+  isPdf, isVideo, kindOf, mediaSummary, stepIndex, swipeDir, type MediaLike,
 } from '@/lib/siteMedia'
 import { photoNoteText } from '@/lib/photoStore'
 
@@ -84,8 +85,9 @@ export default function SiteMediaRail({ items, onAdd, storageKey, compact }: Pro
   }, [full, n])
 
   const onDown = (e: React.PointerEvent) => {
-    // Not on a video: dragging there is the scrub bar's job.
-    if (item && isVideo(item)) return
+    // Not on a video or a plan: dragging there belongs to the scrub bar and
+    // to the PDF viewer's own scroll.
+    if (item && kindOf(item) !== 'photo') return
     drag.current = { x: e.clientX, y: e.clientY }
   }
   const onUp = (e: React.PointerEvent) => {
@@ -100,7 +102,7 @@ export default function SiteMediaRail({ items, onAdd, storageKey, compact }: Pro
     <label title="Add photos or video"
       className="flex items-center gap-1 px-2 py-1 text-[11px] bg-white border border-black/20 rounded-lg hover:bg-[#f5f4f0] cursor-pointer">
       <Camera size={11} /> Add
-      <input type="file" accept="image/*,video/*" multiple className="hidden"
+      <input type="file" accept="image/*,video/*,application/pdf" multiple className="hidden"
         onChange={e => { onAdd(e.target.files); e.target.value = '' }} />
     </label>
   )
@@ -109,7 +111,7 @@ export default function SiteMediaRail({ items, onAdd, storageKey, compact }: Pro
     return (
       <div className="border border-black/10 rounded-xl bg-white px-3 py-2.5 flex items-center gap-2">
         <ImageIcon size={13} className="text-[#999]" />
-        <span className="text-[11px] text-[#666] flex-1">No site visit photos or video on this quote.</span>
+        <span className="text-[11px] text-[#666] flex-1">No site photos, video or plans on this quote.</span>
         {addInput}
       </div>
     )
@@ -119,8 +121,15 @@ export default function SiteMediaRail({ items, onAdd, storageKey, compact }: Pro
     <div
       onPointerDown={onDown} onPointerUp={onUp}
       className={`relative bg-black rounded-lg overflow-hidden flex items-center justify-center select-none ${
-        big ? 'h-[72vh]' : compact ? 'h-[180px]' : 'h-[260px]'}`}>
-      {isVideo(item) ? (
+        big ? 'h-[80vh]'
+          : isPdf(item) ? (compact ? 'h-[280px]' : 'h-[420px]')
+          : compact ? 'h-[180px]' : 'h-[260px]'}`}>
+      {isPdf(item) ? (
+        // The browser's own PDF viewer: it already scrolls, zooms and pages,
+        // and a plan is read that way rather than swiped through.
+        <iframe key={item.id} src={item.data} title={item.label ?? 'Plan'}
+          className="w-full h-full bg-white" />
+      ) : isVideo(item) ? (
         // Keyed by id so moving on unmounts the player, which is what stops
         // the sound of a video you have swiped away from.
         <video key={item.id} src={item.data} controls playsInline preload="metadata"
@@ -144,8 +153,15 @@ export default function SiteMediaRail({ items, onAdd, storageKey, compact }: Pro
       )}
 
       <span className="absolute top-1 left-1.5 text-[10px] font-semibold text-white bg-black/50 rounded px-1.5 py-0.5">
-        {at + 1} / {n}{isVideo(item) ? ' · video' : ''}
+        {at + 1} / {n}{isVideo(item) ? ' · video' : isPdf(item) ? ' · plan' : ''}
       </span>
+
+      {isPdf(item) && (
+        <a href={item.data} target="_blank" rel="noreferrer" title="Open in a new tab"
+          className="absolute bottom-1 right-1 p-1 rounded bg-black/45 text-white hover:bg-black/70">
+          <ExternalLink size={13} />
+        </a>
+      )}
 
       {!big && (
         <button onClick={() => setFull(true)} aria-label="Full size"
@@ -200,6 +216,10 @@ export default function SiteMediaRail({ items, onAdd, storageKey, compact }: Pro
                     {kindOf(m) === 'video' ? (
                       <span className="w-full h-full flex items-center justify-center bg-[#1f2937] text-white">
                         <Play size={13} />
+                      </span>
+                    ) : kindOf(m) === 'pdf' ? (
+                      <span className="w-full h-full flex items-center justify-center bg-[#7f1d1d] text-white">
+                        <FileText size={13} />
                       </span>
                     ) : (
                       <img src={m.data} alt="" className="w-full h-full object-cover" />

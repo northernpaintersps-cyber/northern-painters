@@ -10,7 +10,7 @@ import { GROUP_HDR, type SubGroup } from '@/lib/substrates'
 import {
   groupScope, scopeStats, type ScopeItem, type ScopePhoto,
 } from '@/lib/scopeModel'
-import { isVideo } from '@/lib/siteMedia'
+import { isPdf, isVideo } from '@/lib/siteMedia'
 import type { SheetIndexEntry } from '@/lib/ai'
 
 const CONF_STYLE: Record<string, { bg: string; fg: string }> = {
@@ -44,10 +44,11 @@ export default function ScopePanel(p: ScopePanelProps) {
    * A video has no still to show, so it gets a play mark rather than an <img>
    * pointed at an .mp4, which renders as a broken box.
    */
-  const Thumb = ({ m }: { m: ScopePhoto }) => isVideo(m)
+  const Thumb = ({ m }: { m: ScopePhoto }) => isVideo(m) || isPdf(m)
     ? (
-      <span className="w-full h-full flex items-center justify-center bg-[#1f2937] text-white">
-        <Play size={14} />
+      <span className={`w-full h-full flex items-center justify-center text-white ${
+        isPdf(m) ? 'bg-[#7f1d1d]' : 'bg-[#1f2937]'}`}>
+        {isPdf(m) ? <FileText size={14} /> : <Play size={14} />}
       </span>
     )
     : <img src={m.data} alt={m.label || ''} className="w-full h-full object-cover" />
@@ -91,7 +92,7 @@ export default function ScopePanel(p: ScopePanelProps) {
         )}
         <label className="flex items-center gap-1 px-2 py-1 text-[11px] bg-white border border-black/20 rounded-lg hover:bg-[#f5f4f0] cursor-pointer">
           <Camera size={11} /> Media
-          <input type="file" accept="image/*,video/*" multiple className="hidden"
+          <input type="file" accept="image/*,video/*,application/pdf" multiple className="hidden"
             onChange={e => { p.onAddPhotos(e.target.files); e.target.value = '' }} />
         </label>
       </div>
@@ -270,9 +271,11 @@ export default function ScopePanel(p: ScopePanelProps) {
         <div onClick={() => setViewing(null)}
           className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="max-w-full max-h-full">
-            {isVideo(viewing)
-              ? <video src={viewing.data} controls autoPlay playsInline className="max-w-full max-h-[85vh]" />
-              : <img src={viewing.data} alt={viewing.label || ''} className="max-w-full max-h-[85vh] object-contain" />}
+            {isPdf(viewing)
+              ? <iframe src={viewing.data} title={viewing.label || 'Plan'} className="w-[min(900px,92vw)] h-[85vh] bg-white" />
+              : isVideo(viewing)
+                ? <video src={viewing.data} controls autoPlay playsInline className="max-w-full max-h-[85vh]" />
+                : <img src={viewing.data} alt={viewing.label || ''} className="max-w-full max-h-[85vh] object-contain" />}
             {viewing.label && (
               <div className="text-white text-[12px] text-center mt-2">{viewing.label}</div>
             )}
