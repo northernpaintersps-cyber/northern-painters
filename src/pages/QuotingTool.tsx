@@ -727,10 +727,35 @@ export default function QuotingTool() {
    */
   const adjTotalEx = (adjSub + equipTotal) * (1 + overheadPct / 100) + travelCost
   const adjGst = adjTotalEx * 0.1
-  /** What the quote is actually priced at: the locked price, else the adjusted
-   *  total once an estimate exists, else the plain running subtotal. */
-  const quotePrice = typeof lockedPrice === 'number' && lockedPrice > 0 ? lockedPrice
+  /** The quote priced from its shared percentages, before any part disagrees. */
+  const baseQuotePrice = typeof lockedPrice === 'number' && lockedPrice > 0 ? lockedPrice
     : estimate ? adjTotalEx : subtotal
+
+  /**
+   * The pricing each part decided for itself, for the split.
+   *
+   * Only the fields that reach the arithmetic. A part that set a prep level
+   * and nothing else must not appear here, or it would read as a part with
+   * opinions about overhead and stop the quote summing the ordinary way.
+   */
+  const pricingByPart = useMemo(() => {
+    const out: Record<string, { waste?: number; contingency?: number; overheadPct?: number; travelCost?: number }> = {}
+    for (const [id, v] of Object.entries(partSettings)) {
+      const mine: any = {}
+      for (const f of ['waste', 'contingency', 'overheadPct', 'travelCost'] as const) {
+        if (typeof v?.[f] === 'number') mine[f] = v[f]
+      }
+      if (Object.keys(mine).length) out[id] = mine
+    }
+    return out
+  }, [partSettings])
+
+  /** Crew size each part decided for itself, for the steps that land in it. */
+  const npByPart = useMemo(() => Object.fromEntries(
+    Object.entries(partSettings)
+      .filter(([, v]) => typeof v?.painters === 'number' && (v.painters as number) > 0)
+      .map(([id, v]) => [id, v.painters as number]),
+  ), [partSettings])
 
   /**
    * Each group costed from its own substrates, using the quote's own
@@ -740,6 +765,7 @@ export default function QuotingTool() {
   const split = useMemo(() => splitQuote({
     substrates, by: splitBy, jobType, extraServices,
     defs: splitParts,
+    npByPart,
     labourByKey: byQty ? labourByKey : undefined,
     materialsByKey: materials.byKey,
     processes, avgRate, weight: bookWeight, defaultNp: painters.length,
@@ -747,6 +773,7 @@ export default function QuotingTool() {
       labourCost, materialsTotal: materials.total,
       adjLab, adjMat, contingency, waste, overheadPct,
       consTotal: consEffective, consByPart,
+      byPart: pricingByPart,
       extraMatTotal, extraMatByPart,
       equipTotal, equipByPart, travelCost,
       // The quote prices from the adjusted total once an estimate exists.
@@ -757,7 +784,7 @@ export default function QuotingTool() {
        materials.byKey, materials.total, processes, avgRate, bookWeight, labourCost, painters.length,
        adjLab, adjMat, contingency, waste, overheadPct, consEffective, consByPart,
        extraMatTotal, extraMatByPart, equipTotal, equipByPart,
-       travelCost, estimate])
+       travelCost, estimate, pricingByPart, npByPart])
 
   /** A locked price is for the whole job; the groups will not land on it. */
   const splitting = splitOn && split.parts.length > 1
@@ -767,6 +794,30 @@ export default function QuotingTool() {
   const shownParts = scaleSplit && lockedGap !== 0
     ? scaleTo(split.parts, lockedPrice as number)
     : split.parts
+
+  /**
+   * What the quote is actually priced at.
+   *
+   * Normally the quote's own adjusted total, with the parts adding up to it.
+   * Once a part carries its own percentages that cannot hold — an exterior
+   * with more overhead costs more — so the headline follows the parts rather
+   * than the parts being bent back to a headline computed from percentages
+   * one of them has disowned. A locked price still wins over both.
+   */
+  const partPriced = splitting && Object.keys(pricingByPart).length > 0
+  /**
+   * The ex-GST total the quote actually charges, for the totals panel.
+   *
+   * adjTotalEx applies the shared percentages to the whole job. Once a part
+   * has disowned one of them that figure is no longer what anybody is paying,
+   * and showing it beside a split that says otherwise is the kind of
+   * disagreement you only find out about in front of the client.
+   */
+  const headlineEx = partPriced ? split.total : adjTotalEx
+  const headlineGst = headlineEx * 0.1
+  const quotePrice = typeof lockedPrice === 'number' && lockedPrice > 0
+    ? (lockedPrice as number)
+    : partPriced ? split.total : baseQuotePrice
 
   // ── What each part decided for itself ───────────────────
   //
@@ -804,6 +855,54 @@ export default function QuotingTool() {
    * the whole site, and the estimate prices the exterior off ladders because
    * that is what the quote-level answer says.
    */
+  /**
+   * The process rows arranged under the part each one is charged to.
+   *
+   * The rows always knew where they landed — pinned by hand, or worked out
+   * from the surfaces they cover — but they were listed flat with a dropdown,
+   * so you could not read the interior's programme without picking the
+   * exterior's rows out of the same list. The original index travels with
+   * each row, because the up/down buttons reorder the real array.
+   */
+  /**
+   * Rows that already name a part, arranged under it.
+   *
+   * Extra materials and equipment hire each carried a part dropdown, so the
+   * data was there; it was the reading of it that was hard, because a dozen
+   * rows in one list with a dropdown each does not tell you what the exterior
+   * is actually carrying. A row on no part is shared across them, which is
+   * what the dropdown's "All parts" has always meant.
+   */
+  const groupByPart = <T extends { part?: string }>(rows: T[]) => {
+    if (!splitting) return [{ key: 'all', label: '', rows }]
+    const live = shownParts.map(x => ({ id: x.id, label: x.label }))
+    const out = live.map(x => ({ key: x.id, label: x.label, rows: rows.filter(r => r.part === x.id) }))
+    const loose = rows.filter(r => !r.part || !live.some(x => x.id === r.part))
+    if (loose.length) out.push({ key: 'shared', label: 'Shared across the parts', rows: loose })
+    return out.filter(g => g.rows.length)
+  }
+
+  const processGroups = useMemo(() => {
+    const rows = processes.map((p, i) => ({ p, i }))
+    if (!splitting) return [{ key: 'all', label: '', rows }]
+    const live = shownParts.map(x => ({ id: x.id, label: x.label }))
+    const where = ({ p }: { p: Process }) => {
+      const pinned = live.find(x => x.id === p.part)
+      if (pinned) return pinned.id
+      const hit = autoLandsOn(p as any, shownParts as any, Object.keys(totals))
+      return hit.spread || !hit.part ? '' : hit.part.id
+    }
+    const out = live.map(x => ({
+      key: x.id, label: x.label, rows: rows.filter(r => where(r) === x.id),
+    }))
+    const loose = rows.filter(r => !where(r))
+    // Spread across parts, so charged across them. Named rather than hidden:
+    // a step in this group is in every part's price a little.
+    if (loose.length) out.push({ key: 'spread', label: 'Spread across the parts', rows: loose })
+    return out.filter(g => g.rows.length)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [processes, splitting, shownParts, totals])
+
   const aiSiteNotes = partDiffs.length
     ? [siteNotes, 'PRICED PARTS, WHERE THEY DIFFER:', ...partDiffs].filter(Boolean).join('\n')
     : siteNotes
@@ -2054,9 +2153,11 @@ export default function QuotingTool() {
             {splitOn && (
               <div className="mt-2.5">
                 <div className="text-[11px] text-[#666] mb-2">
-                  Each part is priced from its own work and its own paint, and the parts come
-                  to exactly what the quote would have charged undivided. The client gets one
-                  document with each part listed and priced on its own.
+                  Each part is priced from its own work and its own paint. Leave their
+                  percentages alone and the parts come to exactly what the quote would have
+                  charged undivided; give a part its own waste, contingency, overhead or
+                  travel in step 7 and the quote follows the parts instead. The client gets
+                  one document with each part listed and priced on its own.
                 </div>
                 <div className="flex items-center gap-1.5 mb-2 flex-wrap">
                   {([['group', 'Interior / exterior'], ['service', 'By service'], ['custom', 'My own parts']] as const)
@@ -2386,7 +2487,15 @@ export default function QuotingTool() {
               </div>
             ) : (
               <div className="flex flex-col gap-1.5 mb-2.5">
-                {processes.map((p, i) => (
+                {processGroups.map(g => (
+                <div key={g.key} className={g.label ? 'rounded-lg border border-gray-200 bg-[#fafaf8] p-2 flex flex-col gap-1.5' : 'flex flex-col gap-1.5'}>
+                  {g.label && (
+                    <div className="text-[11px] font-bold text-gray-900">
+                      {g.label}
+                      <span className="font-normal text-[#666]"> · {g.rows.length} step{g.rows.length !== 1 ? 's' : ''}</span>
+                    </div>
+                  )}
+                {g.rows.map(({ p, i }) => (
                   <div key={p.id} className="flex items-center gap-1.5">
                     <div className="flex flex-col">
                       <button onClick={() => setProcesses(x => { const n = [...x]; if (i > 0) { [n[i - 1], n[i]] = [n[i], n[i - 1]] } return n })}
@@ -2415,6 +2524,8 @@ export default function QuotingTool() {
                       {p.hours > 0 ? fmtCurrency(stepCost(p)) : '—'}</span>
                     <button onClick={() => setProcesses(x => x.filter(y => y.id !== p.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
                   </div>
+                ))}
+                </div>
                 ))}
               </div>
             ))}
@@ -2481,6 +2592,47 @@ export default function QuotingTool() {
                   placeholder="e.g. Premium finish, oil-based previously used, morning access only…" className={`${INP} resize-y`} />
               </Field>
             </div>
+
+            {/* The crew above is who they are and what they cost — one crew,
+                one set of rates. What differs per part is how many of them are
+                on that part's work: two inside while four are on the scaffold.
+                Equipment is already set against a part on its own row below. */}
+            {settingParts.length > 0 && (
+              <div className="mt-3 pt-3 border-t border-gray-100">
+                <div className="text-[11px] text-[#666] mb-2">
+                  Per part. A step whose surfaces all sit in one part is costed at that
+                  part's crew; one that straddles them keeps the quote's {painters.length}.
+                </div>
+                <PartBlocks parts={settingParts} settings={partSettings} onReset={resetPart}
+                  fields={['painters', 'logisticsNotes']}>
+                  {id => {
+                    const v = partSet(id)
+                    const own = partSettings[id] ?? {}
+                    return (
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center gap-2">
+                          <label className="text-[10px] uppercase font-bold text-[#666]">Painters</label>
+                          <input type="number" min={1} max={10}
+                            value={own.painters === undefined ? '' : v.painters}
+                            placeholder={String(painters.length)}
+                            onChange={e => setPart(id, 'painters',
+                              e.target.value === '' ? '' : Math.max(1, Math.min(10, parseInt(e.target.value) || 1)))}
+                            className="w-16 px-2 py-1.5 text-[13px] bg-white border border-black/20 rounded-lg focus:outline-none" />
+                          {own.painters === undefined && (
+                            <span className="text-[10px] text-[#999]">the quote's {painters.length}</span>
+                          )}
+                        </div>
+                        <textarea rows={2}
+                          value={own.logisticsNotes ?? ''}
+                          onChange={e => setPart(id, 'logisticsNotes', e.target.value)}
+                          placeholder="Notes for this part only — e.g. scaffold up three weeks, rear access only"
+                          className={`${INP} resize-y`} />
+                      </div>
+                    )
+                  }}
+                </PartBlocks>
+              </div>
+            )}
           </Card>
 
           <button onClick={runQuote} disabled={genBusy}
@@ -2561,6 +2713,56 @@ export default function QuotingTool() {
                       </div>
                     ))}
                   </div>
+
+                  {/* The four that reach each part's own arithmetic. Labour,
+                      materials and the buffers stay the quote's: they are the
+                      figures the parts are apportioned FROM, so setting them
+                      per part would be setting the same number twice. */}
+                  {settingParts.length > 0 && (
+                    <div className="mb-3">
+                      <div className="text-[11px] text-[#666] mb-2">
+                        Per part, where a part differs. An exterior on scaffold for three weeks
+                        carries more contingency than the inside of the same house. A part left
+                        alone follows the quote above — and once a part sets its own, the quoted
+                        total is the sum of the parts rather than the figure at the top.
+                      </div>
+                      <PartBlocks parts={settingParts} settings={partSettings} onReset={resetPart}
+                        fields={['waste', 'contingency', 'overheadPct', 'travelCost']}>
+                        {id => {
+                          const v = partSet(id)
+                          const own = partSettings[id] ?? {}
+                          return (
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              {([
+                                ['Waste %', 'waste', v.waste, 'on materials'],
+                                ['Contingency %', 'contingency', v.contingency, 'on labour'],
+                                ['Overhead %', 'overheadPct', v.overheadPct, 'on subtotal'],
+                                ['Travel $', 'travelCost', v.travelCost, 'ex GST'],
+                              ] as [string, keyof SharedSettings, number, string][]).map(([label, field, val, hint]) => (
+                                <div key={field}>
+                                  <label className="block text-[10px] uppercase font-bold text-[#666] mb-1">
+                                    {label}
+                                    {(own as any)[field] === undefined && (
+                                      <span className="font-normal normal-case text-[#999]"> · quote's</span>
+                                    )}
+                                  </label>
+                                  {/* Empty means "as the quote says", which is why the
+                                      field is cleared rather than sent 0 — a 0 here is a
+                                      decision that this part carries none. */}
+                                  <input type="number" min={0}
+                                    value={(own as any)[field] === undefined ? '' : val}
+                                    placeholder={String(val)} title={hint}
+                                    onChange={e => setPart(id, field,
+                                      e.target.value === '' ? '' : (parseFloat(e.target.value) || 0))}
+                                    className={INP} />
+                                </div>
+                              ))}
+                            </div>
+                          )
+                        }}
+                      </PartBlocks>
+                    </div>
+                  )}
                   {/* ── Split into priced parts ── */}
                   <div className="mb-3 border border-black/[0.12] rounded-lg overflow-hidden">
                     <label className="flex items-center gap-2 px-3 py-2 bg-[#f5f4f0] cursor-pointer">
@@ -2792,14 +2994,20 @@ export default function QuotingTool() {
                       </div>
                     )}
                     <div className="grid grid-cols-3 gap-2.5 mt-2">
-                      {([['Total ex GST', adjTotalEx, true], ['GST (10%)', adjGst, false],
-                         ['Total inc GST', adjTotalEx + adjGst, false]] as [string, number, boolean][]).map(([l, v, hl]) => (
+                      {([['Total ex GST', headlineEx, true], ['GST (10%)', headlineGst, false],
+                         ['Total inc GST', headlineEx + headlineGst, false]] as [string, number, boolean][]).map(([l, v, hl]) => (
                         <div key={l}>
                           <div className="text-[10px] text-[#666] font-semibold uppercase mb-0.5">{l}</div>
                           <div className="text-base font-bold" style={hl ? { color: '#2563eb' } : undefined}>{fmtCurrency(v)}</div>
                         </div>
                       ))}
                     </div>
+                    {partPriced && (
+                      <div className="text-[11px] text-[#1e40af] bg-[#eff6ff] rounded px-2 py-1.5 mt-2">
+                        Summed from the parts, because they do not all carry the quote's
+                        percentages. On the shared settings alone it would be {fmtCurrency(adjTotalEx)}.
+                      </div>
+                    )}
                     {(bufDays > 0 || bufHrs > 0) && (
                       <div className="text-xs text-[#666] border-t border-black/[0.08] pt-1.5 mt-1.5">
                         Buffer: {bufDays > 0 && `${bufDays} day${bufDays !== 1 ? 's' : ''} `}
@@ -3027,7 +3235,10 @@ export default function QuotingTool() {
               <div className={`${CT} m-0`}>5b. Extra Materials</div>
               <button onClick={() => setExtraMats(m => [...m, { id: genId('em'), name: '', cost: 0 }])} className={BTN}><Plus size={12} /> Add</button>
             </div>
-            {extraMats.length === 0 ? <div className="text-[#666] text-xs">None added.</div> : extraMats.map(m => (
+            {extraMats.length === 0 ? <div className="text-[#666] text-xs">None added.</div> : groupByPart(extraMats).map(g => (
+            <div key={g.key} className={g.label ? 'rounded-lg border border-gray-200 bg-[#fafaf8] p-2 mb-1.5' : ''}>
+              {g.label && <div className="text-[11px] font-bold text-gray-900 mb-1">{g.label}</div>}
+              {g.rows.map(m => (
               <div key={m.id} className="flex items-center gap-2 mb-1.5">
                 <input value={m.name} placeholder="e.g. Stain blocker, specialty primer"
                   onChange={e => setExtraMats(x => x.map(y => y.id === m.id ? { ...y, name: e.target.value } : y))}
@@ -3046,6 +3257,8 @@ export default function QuotingTool() {
                 )}
                 <button onClick={() => setExtraMats(x => x.filter(y => y.id !== m.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
               </div>
+              ))}
+            </div>
             ))}
           </Card>
 
@@ -3060,7 +3273,10 @@ export default function QuotingTool() {
               <label className="text-xs font-medium text-gray-500">Access &amp; Equipment Hire</label>
               <button onClick={() => setEquip(x => [...x, { id: genId('eq'), name: '', cost: 0 }])} className={BTN}><Plus size={11} /> Add</button>
             </div>
-            {equip.map(eq => (
+            {groupByPart(equip).map(g => (
+            <div key={g.key} className={g.label ? 'rounded-lg border border-gray-200 bg-[#fafaf8] p-2 mb-1.5' : ''}>
+              {g.label && <div className="text-[11px] font-bold text-gray-900 mb-1">{g.label}</div>}
+              {g.rows.map(eq => (
               <div key={eq.id} className="flex items-center gap-2 mb-1.5">
                 <input value={eq.name} placeholder="e.g. Scaffold hire, boom lift"
                   onChange={e => setEquip(x => x.map(y => y.id === eq.id ? { ...y, name: e.target.value } : y))}
@@ -3079,6 +3295,8 @@ export default function QuotingTool() {
                 )}
                 <button onClick={() => setEquip(x => x.filter(y => y.id !== eq.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
               </div>
+              ))}
+            </div>
             ))}
             {equipTotal > 0 && (
               <div className="flex justify-between items-center px-2.5 py-2 bg-[#f5f4f0] rounded-[7px] text-xs mt-1">
