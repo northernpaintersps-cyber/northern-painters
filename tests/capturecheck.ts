@@ -74,6 +74,27 @@ ok(missing.length === 0,
        + `sections would lose them: ${missing.join(', ')}`
      : 'every field captureState saves is read back by restoreState')
 
+// Restored only sometimes is restored not at all.
+//
+// `if (d.painters?.length) setPainters(d.painters)` looks like a restore and
+// passes the check above, but a section with no stored crew keeps whatever
+// crew was on screen — the previous section's painters, costed into this
+// build without anybody choosing them. A field has to land somewhere every
+// time restoreState runs, default included.
+const restoreLines = code(restore).split(/\r?\n/)
+const conditional = checked.filter(f => {
+  const setter = `set${f[0].toUpperCase()}${f.slice(1)}(`
+  const calls = restoreLines.filter(l => l.includes(setter))
+  // Every call to this setter guarded by a condition on the same line, and
+  // no unguarded one anywhere.
+  return calls.length > 0 && calls.every(l => l.trimStart().startsWith('if (') || l.includes('} if ('))
+})
+ok(conditional.length === 0,
+   conditional.length
+     ? `these are restored only when the saved value passes a test, so a section `
+       + `without one keeps the last section's: ${conditional.join(', ')}`
+     : 'and every field lands somewhere each time, default included')
+
 // And the reverse, as a weaker check: something restored from nowhere is a
 // field that will always be its default, which is usually a rename.
 const restoredKeys = [...code(restore).matchAll(/d\.([a-zA-Z_$][\w$]*)/g)].map(m => m[1])
