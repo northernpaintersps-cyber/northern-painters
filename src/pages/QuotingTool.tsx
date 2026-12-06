@@ -882,6 +882,19 @@ export default function QuotingTool() {
     return out.filter(g => g.rows.length)
   }
 
+  /**
+   * Where an unpinned step lands, named for the dropdown on its own row.
+   *
+   * Most steps need no decision — a step that only touches interior surfaces
+   * is the interior's. Saying which, rather than a bare "Auto", is what makes
+   * leaving it alone a choice instead of a shrug.
+   */
+  const autoLandLabel = (step: Process): string => {
+    if (!splitting) return 'Auto'
+    const hit = autoLandsOn(step as any, shownParts as any, Object.keys(totals))
+    return hit.spread || !hit.part ? 'Auto — spread' : `Auto — ${hit.part.label}`
+  }
+
   const processGroups = useMemo(() => {
     const rows = processes.map((p, i) => ({ p, i }))
     if (!splitting) return [{ key: 'all', label: '', rows }]
@@ -2550,6 +2563,20 @@ export default function QuotingTool() {
                     <span className="text-[10px] text-[#999] w-7">{procUnit}</span>
                     <span className="text-[11px] font-semibold text-[#2563eb] w-16 text-right">
                       {p.hours > 0 ? fmtCurrency(stepCost(p)) : '—'}</span>
+                    {/* Which part carries this step, set where you are reading
+                        it. The same pin exists in the split panel under Cost
+                        Adjustments, but that only appears once an estimate has
+                        been generated — so the programme was divided on screen
+                        here with no way to change the division from here. */}
+                    {splitting && (
+                      <select value={p.part ?? ''} title="Which part carries this step"
+                        onChange={e => setProcesses(x => x.map(y => y.id === p.id
+                          ? { ...y, part: e.target.value || undefined } : y))}
+                        className="w-28 px-1 py-1.5 text-[11px] bg-white border border-black/20 rounded-lg focus:outline-none">
+                        <option value="">{autoLandLabel(p)}</option>
+                        {shownParts.map(pt => <option key={pt.id} value={pt.id}>{pt.label}</option>)}
+                      </select>
+                    )}
                     <button onClick={() => setProcesses(x => x.filter(y => y.id !== p.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
                   </div>
                 ))}
