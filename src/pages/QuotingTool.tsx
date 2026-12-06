@@ -848,6 +848,29 @@ export default function QuotingTool() {
   const resetPart = (partId: string) => setPartSettings(m => clearPart(m, partId))
 
   /**
+   * The plans, in the rail beside the steps.
+   *
+   * A plan is read while the labour is planned as much as a photograph is, and
+   * it is already here as a picked File. Object URLs rather than data URLs: a
+   * set of plans as base64 is tens of megabytes of string held for as long as
+   * the quote is open, and the URLs are released when the list changes.
+   */
+  const docItems = useMemo(
+    () => docs.map((d, i) => ({
+      id: `doc-${i}-${d.file.name}`,
+      data: URL.createObjectURL(d.file),
+      label: d.file.name,
+      kind: kindOfFile(d.file),
+      mime: d.file.type,
+    })),
+    [docs])
+
+  useEffect(() => () => { docItems.forEach(d => URL.revokeObjectURL(d.data)) }, [docItems])
+
+  /** Everything worth looking at while the job is planned, in one rail. */
+  const railItems = useMemo(() => [...scopePhotos, ...docItems], [scopePhotos, docItems])
+
+  /**
    * Parts come and go as the split is regrouped, so settings keyed to an id
    * nothing references would sit in the saved state unseen. Pruned on the way
    * out rather than in an effect, which would fight the user's own edits.
@@ -2446,9 +2469,9 @@ export default function QuotingTool() {
 
           <Card>
             {/* No second column on a phone, so the site comes to the step. */}
-            {scopePhotos.length > 0 && (
+            {railItems.length > 0 && (
               <div className="lg:hidden mb-2.5">
-                <SiteMediaRail items={scopePhotos} storageKey="np_quote_media_step4" compact />
+                <SiteMediaRail items={railItems} storageKey="np_quote_media_step4" compact />
               </div>
             )}
             <div className="flex justify-between items-center mb-1 flex-wrap gap-2">
@@ -2831,9 +2854,9 @@ export default function QuotingTool() {
         <div>
           {/* The site, kept in view. Sticky rather than inside the scope tab,
               because the question it answers is asked down at step 4. */}
-          {scopePhotos.length > 0 && (
+          {railItems.length > 0 && (
             <div className="hidden lg:block sticky top-2 z-20 mb-3.5">
-              <SiteMediaRail items={scopePhotos} onAdd={addScopePhotos} storageKey="np_quote_media_rail" />
+              <SiteMediaRail items={railItems} onAdd={addScopePhotos} storageKey="np_quote_media_rail" />
             </div>
           )}
           <div className="flex gap-1 p-1 mb-3.5 bg-[#f5f4f0] rounded-xl">

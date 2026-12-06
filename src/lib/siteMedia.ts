@@ -13,7 +13,7 @@
 //
 // Pure — no React, no Supabase — so it can be checked without logging in.
 
-export type MediaKind = 'photo' | 'video'
+export type MediaKind = 'photo' | 'video' | 'pdf'
 
 /** What a phone or a camera actually produces. */
 const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'webm', 'avi', '3gp', 'mkv', 'qt']
@@ -40,7 +40,7 @@ export const extOf = (name: string): string => {
 }
 
 /**
- * Photo or video. Recorded kind wins; then the mime type, which is what the
+ * Photo, video or PDF. Recorded kind wins; then the mime type, which is what the
  * browser told us at upload; then the extension, which is all a legacy row
  * has. Anything unrecognised is a photo, because that is what every row
  * written before this existed is.
@@ -50,13 +50,17 @@ export function kindOf(m: MediaLike): MediaKind {
   const mime = (m.mime ?? '').toLowerCase()
   if (mime.startsWith('video/')) return 'video'
   if (mime.startsWith('image/')) return 'photo'
+  if (mime === 'application/pdf') return 'pdf'
   if (m.data?.startsWith('data:video/')) return 'video'
   if (m.data?.startsWith('data:image/')) return 'photo'
+  if (m.data?.startsWith('data:application/pdf')) return 'pdf'
   const ext = extOf(m.path ?? m.label ?? '')
+  if (ext === 'pdf') return 'pdf'
   return VIDEO_EXT.includes(ext) ? 'video' : 'photo'
 }
 
 export const isVideo = (m: MediaLike): boolean => kindOf(m) === 'video'
+export const isPdf = (m: MediaLike): boolean => kindOf(m) === 'pdf'
 
 /** The kind of a file being picked, before anything is stored. */
 export const kindOfFile = (f: { type?: string; name?: string }): MediaKind =>
@@ -68,7 +72,9 @@ export const kindOfFile = (f: { type?: string; name?: string }): MediaKind =>
  * container is the only thing that says how to play it.
  */
 export function storedExt(f: { type?: string; name?: string }): string {
-  if (kindOfFile(f) === 'photo') return 'jpg'
+  const kind = kindOfFile(f)
+  if (kind === 'photo') return 'jpg'
+  if (kind === 'pdf') return 'pdf'
   const ext = extOf(f.name ?? '')
   if (VIDEO_EXT.includes(ext)) return ext === 'qt' ? 'mov' : ext
   const sub = (f.type ?? '').toLowerCase().split('/')[1] ?? ''
@@ -97,15 +103,17 @@ export const photosOnly = <T extends MediaLike>(items: T[]): T[] =>
 export const countMedia = (items: MediaLike[]) => {
   const all = items ?? []
   const videos = all.filter(isVideo).length
-  return { photos: all.length - videos, videos, total: all.length }
+  const pdfs = all.filter(isPdf).length
+  return { photos: all.length - videos - pdfs, videos, pdfs, total: all.length }
 }
 
-/** "8 photos · 2 videos", for a collapsed rail that still says what it holds. */
+/** "8 photos · 2 videos · 1 plan", for a collapsed rail that says what it holds. */
 export function mediaSummary(items: MediaLike[]): string {
-  const { photos, videos } = countMedia(items)
+  const { photos, videos, pdfs } = countMedia(items)
   const bits: string[] = []
   if (photos) bits.push(`${photos} photo${photos === 1 ? '' : 's'}`)
   if (videos) bits.push(`${videos} video${videos === 1 ? '' : 's'}`)
+  if (pdfs) bits.push(`${pdfs} plan${pdfs === 1 ? '' : 's'}`)
   return bits.join(' · ') || 'nothing yet'
 }
 

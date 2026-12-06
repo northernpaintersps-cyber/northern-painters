@@ -9,7 +9,7 @@
 // model cannot watch one, so it would spend the upload on bytes it rejects.
 
 import {
-  kindOf, isVideo, kindOfFile, storedExt, mediaProblem, photosOnly,
+  kindOf, isVideo, isPdf, kindOfFile, storedExt, mediaProblem, photosOnly,
   mediaSummary, countMedia, stepIndex, swipeDir, extOf, MAX_VIDEO_BYTES,
 } from '@/lib/siteMedia'
 
@@ -39,6 +39,19 @@ const eq = (a: unknown, b: unknown, m: string) =>
   eq(kindOf({}), 'photo',
      'and so is a row with nothing to go on, because that is what every old row is')
   ok(!isVideo({ path: 'u/v/x.jpeg' }), 'a jpeg is never a video')
+}
+
+// ── Plans ───────────────────────────────────────────────────
+{
+  eq(kindOf({ mime: 'application/pdf' }), 'pdf', 'a PDF is its own kind, not a picture of one')
+  eq(kindOf({ path: 'u/v/plans.PDF' }), 'pdf', 'by extension too')
+  eq(kindOf({ data: 'data:application/pdf;base64,JVBER' }), 'pdf', 'and inline')
+  ok(isPdf({ label: 'floor-plan.pdf' }) && !isVideo({ label: 'floor-plan.pdf' }),
+     'a plan is a plan and not a video, which would render it as a player that will not play')
+  eq(storedExt({ type: 'application/pdf', name: 'plans.pdf' }), 'pdf',
+     'and it is stored as a PDF rather than re-encoded to JPEG, which would lose every page but one')
+  eq(mediaProblem({ type: 'application/pdf', name: 'plans.pdf', size: 20e6 }), '',
+     'a plan is not held to the video size limit')
 }
 
 // ── Signed links carry a query string ──────────────────────
@@ -82,18 +95,21 @@ const eq = (a: unknown, b: unknown, m: string) =>
     { id: 'b', path: 'u/v/b.mp4' },
     { id: 'c', kind: 'video' as const, path: 'u/v/c.jpg' },
     { id: 'd', mime: 'image/png' },
+    { id: 'e', path: 'u/v/plans.pdf' },
   ]
   eq(photosOnly(items).map(m => m.id), ['a', 'd'],
-     'only the stills go to the scope pass — the model cannot watch a video')
+     'only the stills go here — the model cannot watch a video, and a plan is sent to it as a document, not as an image')
   eq(photosOnly([]).map(m => m.id), [], 'and an empty set is not an error')
 }
 
 // ── What the rail says it holds ────────────────────────────
 {
-  const items = [{ path: 'a.jpg' }, { path: 'b.jpg' }, { path: 'c.mp4' }]
-  eq(countMedia(items), { photos: 2, videos: 1, total: 3 }, 'counted by kind')
-  eq(mediaSummary(items), '2 photos · 1 video', 'and said in words, each half plural on its own')
+  const items = [{ path: 'a.jpg' }, { path: 'b.jpg' }, { path: 'c.mp4' }, { path: 'd.pdf' }]
+  eq(countMedia(items), { photos: 2, videos: 1, pdfs: 1, total: 4 }, 'counted by kind')
+  eq(mediaSummary(items), '2 photos · 1 video · 1 plan',
+     'and said in words, each part plural on its own')
   eq(mediaSummary([{ path: 'a.jpg' }]), '1 photo', 'one photo is not "1 photos"')
+  eq(mediaSummary([{ path: 'a.pdf' }, { path: 'b.pdf' }]), '2 plans', 'plans alone are counted too')
   eq(mediaSummary([{ path: 'a.mp4' }]), '1 video', 'and a rail of nothing but video does not claim photos')
   eq(mediaSummary([]), 'nothing yet', 'an empty rail says so rather than showing a bare separator')
 }
