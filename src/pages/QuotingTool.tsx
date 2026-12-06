@@ -14,6 +14,7 @@ import {
   PROD_RATES, JOB_TYPES, QUOTE_TERMS,
   PREP_OPTS, HEIGHT_OPTS, ACCESS_OPTS, CONS_PREP,
   JOB_WORKFLOWS, PREP_LEVELS, workflowStepNames, defaultPrepLevels,
+  prepKey, partScope, workflowForPart, WORKFLOW_TYPES,
   BENCHMARKS, coverageFor, serviceFor, serviceGroups, UNDERCOAT_PRODUCTS, matchProduct,
 } from '@/lib/quoteData'
 import {
@@ -375,6 +376,16 @@ export default function QuotingTool() {
    * field to change rather than one per part.
    */
   const [partSettings, setPartSettings] = useState<PartSettingsMap>({})
+  /**
+   * The workflow each priced part runs on.
+   *
+   * The interior is two coats over sound paint; the exterior is a scrape, a
+   * prime and three coats off a scaffold. One programme with one set of prep
+   * levels cannot describe both, so each part names its own — defaulting to
+   * whatever its substrates say it is, which is right often enough that most
+   * quotes never touch this.
+   */
+  const [partWorkflow, setPartWorkflow] = useState<Record<string, string>>({})
 
   // Settings → Overhead % was displayed on this page and passed to the AI, but
   // the field the price actually uses defaulted to 0, so the setting never
@@ -843,6 +854,26 @@ export default function QuotingTool() {
     () => pruneParts(partSettings, split.parts.map(p => p.id)),
     [partSettings, split.parts])
 
+  /** Same reason: a workflow chosen for a part that no longer exists. */
+  const livePartWorkflow = useMemo(() => {
+    const live = new Set(split.parts.map(p => p.id))
+    return Object.fromEntries(Object.entries(partWorkflow).filter(([id]) => live.has(id)))
+  }, [partWorkflow, split.parts])
+
+  /**
+   * The workflow a part runs, defaulted from the surfaces it holds.
+   *
+   * Read through here rather than from state, so a part nobody has chosen for
+   * still has an answer — and a part regrouped from interior to exterior work
+   * follows its substrates instead of keeping a programme for work it no
+   * longer contains.
+   */
+  const workflowOf = (part: { id: string; keys: string[] }): string =>
+    partWorkflow[part.id]
+    ?? workflowForPart(
+      part.keys.map(k => SUB_BY_KEY[k]?.group ?? ''),
+      jobType, !!serviceFor(jobType).newBuild)
+
   /** Blocks for the steps below: the parts as priced, or nothing when undivided. */
   const settingParts = splitting ? shownParts.map(p => ({ id: p.id, label: p.label })) : []
   /** Every way a part differs, for the estimate prompt and the review panel. */
@@ -1138,10 +1169,76 @@ export default function QuotingTool() {
 
   const newStep = (name: string): Process => ({ id: genId('pr'), name, hours: 0, np: painters.length })
 
+  /**
+   * One workflow's prep levels and phases. Scoped, so the same prep item can
+   * be Heavy outside and None inside without the two sharing a stored answer.
+   */
+  const wfBody = (wf: string, scope: string) => {
+    const tpl = JOB_WORKFLOWS[wf]
+    if (!tpl) return null
+    return (
+      <>
+        {tpl.phases.filter(p => p.isPrep).map(ph => (
+          <div key={ph.id} className="mb-2">
+            <div className="flex items-center gap-1.5 mb-1.5">
+              <span className="text-[10px] font-bold uppercase text-[#b45309] bg-[#fef3c7] rounded px-1.5 py-0.5">1. {ph.name}</span>
+              <span className="text-[10px] text-[#666]">— set level per item</span>
+            </div>
+            <div className="flex flex-col gap-1">
+              {ph.items?.map(item => (
+                <div key={item.id} className="flex items-center gap-2 px-1.5 py-1 bg-[#fffbeb] rounded">
+                  <select
+                    value={prepLevels[prepKey(ph.id, item.id, scope)] ?? item.def}
+                    onChange={e => setPrepLevels(l => ({ ...l, [prepKey(ph.id, item.id, scope)]: e.target.value }))}
+                    className="text-[11px] px-1.5 py-0.5 border border-[#fbbf24] rounded bg-white min-w-[80px] focus:outline-none">
+                    {PREP_LEVELS.map(l => <option key={l}>{l}</option>)}
+                  </select>
+                  <span className="text-xs">{item.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+        <div className="flex flex-col gap-0.5">
+          {tpl.phases.filter(p => !p.isPrep).map((ph, i) => (
+            <div key={ph.id} className="flex items-center gap-1.5 px-2 py-1 rounded"
+              style={{ background: WF_COLORS[i % WF_COLORS.length] }}>
+              <span className="text-[11px] font-bold text-[#666] min-w-[18px]">{i + 2}.</span>
+              <span className="text-xs">{ph.name}</span>
+            </div>
+          ))}
+        </div>
+      </>
+    )
+  }
+
   /** V16 loadWorkflowSteps() — replaces the step list from the template. */
   function loadWorkflow() {
+    // Split: each part's own programme, pinned to it, in part order. The
+    // alternative — one programme and the estimator pinning thirty rows by
+    // hand — is the work this is supposed to remove.
+    if (splitting) {
+      const steps = shownParts.flatMap(pt => {
+        const wf = workflowOf(pt)
+        return workflowStepNames(wf, prepLevels, partScope(pt.id))
+          .map(n => ({ ...newStep(n), part: pt.id }))
+      })
+      if (steps.length) { setProcesses(steps); return }
+    }
     const names = workflowStepNames(jobType, prepLevels)
     setProcesses((names.length ? names : workflowStepNames(JOB_TYPES[0], prepLevels)).map(newStep))
+  }
+
+  /** Point a part at a different workflow, seeding that workflow's own levels. */
+  function setPartWf(partId: string, wf: string) {
+    setPartWorkflow(m => ({ ...m, [partId]: wf }))
+    // Seeded, not merged over: the levels belong to the workflow, and the old
+    // workflow's keys describe prep items the new one may not have.
+    setPrepLevels(l => {
+      const scope = partScope(partId)
+      const kept = Object.fromEntries(Object.entries(l).filter(([k]) => !k.startsWith(scope)))
+      return { ...kept, ...defaultPrepLevels(wf, scope) }
+    })
   }
 
   /** V16 onchange on the job type select: re-seed the prep levels and, for a new
@@ -1446,6 +1543,7 @@ export default function QuotingTool() {
       painters, travelKm, equip, siteNotes, logisticsNotes, estimate, lockedPrice, rooms,
       finishSpecs, priceMode, unitRates, extraServices,
       splitOn, splitBy, splitParts, scaleSplit, partSettings: livePartSettings,
+      partWorkflow: livePartWorkflow,
       // The scope panel is mostly evidence. Without this a reopened quote
       // shows a bare list of numbers with nothing behind them.
       takeoff: extractRes && {
@@ -1478,6 +1576,7 @@ export default function QuotingTool() {
     setSplitBy(d.splitBy === 'service' || d.splitBy === 'custom' ? d.splitBy : 'group')
     setSplitParts(Array.isArray(d.splitParts) ? d.splitParts : [])
     setPartSettings(d.partSettings && typeof d.partSettings === 'object' ? d.partSettings : {})
+    setPartWorkflow(d.partWorkflow && typeof d.partWorkflow === 'object' ? d.partWorkflow : {})
     setScaleSplit(!!d.scaleSplit)
     setPriceMode(d.priceMode === 'quantity' ? 'quantity' : 'process')
     setExtraServices(Array.isArray(d.extraServices) ? d.extraServices : [])
@@ -1682,6 +1781,7 @@ export default function QuotingTool() {
     // with your standing overhead the same way waste and contingency do.
     setSplitOn(false); setSplitBy('group'); setSplitParts([]); setScaleSplit(false)
     setPartSettings({})
+    setPartWorkflow({})
     setConsByPart({})
     setAdjLab(0); setAdjMat(0); setWaste(5); setContingency(10)
     setOverheadPct(rates.overhead ?? 0)
@@ -2463,51 +2563,50 @@ export default function QuotingTool() {
               </div>
             )}
 
-            {/* V16 wf-panel — the template for this job type, prep levels first */}
-            {JOB_WORKFLOWS[jobType] && (
+            {/* V16 wf-panel — the template, one programme per priced part when split */}
+            {(splitting ? shownParts.length > 0 : !!JOB_WORKFLOWS[jobType]) && (
               <div className="border border-black/10 rounded-lg overflow-hidden mb-2.5">
                 <button onClick={() => setWfOpen(o => !o)}
                   className="w-full flex items-center justify-between px-3 py-2 bg-[#f5f4f0] text-left">
                   <span className="text-xs font-bold text-[#2563eb] flex items-center gap-1.5">
-                    <ListChecks size={13} /> Workflow Template — {jobType}
+                    <ListChecks size={13} />
+                    {splitting
+                      ? `Workflow Templates — ${shownParts.length} parts`
+                      : `Workflow Template — ${jobType}`}
                   </span>
                   <span className="text-[11px] text-[#666]">{wfOpen ? '▴ Hide' : '▾ Show'}</span>
                 </button>
                 {wfOpen && (
                   <div className="px-3 py-2.5">
-                    {JOB_WORKFLOWS[jobType].phases.filter(p => p.isPrep).map(ph => (
-                      <div key={ph.id} className="mb-2">
-                        <div className="flex items-center gap-1.5 mb-1.5">
-                          <span className="text-[10px] font-bold uppercase text-[#b45309] bg-[#fef3c7] rounded px-1.5 py-0.5">1. {ph.name}</span>
-                          <span className="text-[10px] text-[#666]">— set level per item</span>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          {ph.items?.map(item => (
-                            <div key={item.id} className="flex items-center gap-2 px-1.5 py-1 bg-[#fffbeb] rounded">
-                              <select
-                                value={prepLevels[`${ph.id}-${item.id}`] ?? item.def}
-                                onChange={e => setPrepLevels(l => ({ ...l, [`${ph.id}-${item.id}`]: e.target.value }))}
-                                className="text-[11px] px-1.5 py-0.5 border border-[#fbbf24] rounded bg-white min-w-[80px] focus:outline-none">
-                                {PREP_LEVELS.map(l => <option key={l}>{l}</option>)}
+                    {splitting ? (
+                      <div className="flex flex-col gap-2.5">
+                        {shownParts.map(pt => (
+                          <div key={pt.id} className="rounded-lg border border-gray-200 bg-[#fafaf8] p-2.5">
+                            <div className="flex items-center gap-2 mb-2 flex-wrap">
+                              <span className="text-[12px] font-bold text-gray-900">{pt.label}</span>
+                              <select value={workflowOf(pt)}
+                                onChange={e => setPartWf(pt.id, e.target.value)}
+                                title="The workflow this part runs"
+                                className="text-[11px] px-1.5 py-0.5 border border-gray-300 rounded bg-white focus:outline-none">
+                                {WORKFLOW_TYPES.map(t => <option key={t}>{t}</option>)}
                               </select>
-                              <span className="text-xs">{item.label}</span>
+                              {!partWorkflow[pt.id] && (
+                                <span className="text-[10px] text-gray-500">chosen from its surfaces</span>
+                              )}
                             </div>
-                          ))}
-                        </div>
+                            {wfBody(workflowOf(pt), partScope(pt.id))}
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                    <div className="flex flex-col gap-0.5">
-                      {JOB_WORKFLOWS[jobType].phases.filter(p => !p.isPrep).map((ph, i) => (
-                        <div key={ph.id} className="flex items-center gap-1.5 px-2 py-1 rounded"
-                          style={{ background: WF_COLORS[i % WF_COLORS.length] }}>
-                          <span className="text-[11px] font-bold text-[#666] min-w-[18px]">{i + 2}.</span>
-                          <span className="text-xs">{ph.name}</span>
-                        </div>
-                      ))}
-                    </div>
+                    ) : wfBody(jobType, '')}
                     <button onClick={loadWorkflow} className={`${BTN_P} w-full justify-center mt-2.5`}>
                       <Download size={13} /> Load Process Steps
                     </button>
+                    {splitting && (
+                      <div className="text-[11px] text-[#92400e] bg-[#fffbeb] border border-[#fbbf24] rounded-lg px-2.5 py-1.5 mt-2">
+                        Loading replaces the step list with every part's programme, each step already pinned to its part.
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

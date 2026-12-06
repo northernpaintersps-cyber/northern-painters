@@ -514,15 +514,32 @@ export const JOB_WORKFLOWS: Record<string, { phases: Phase[] }> = {
   ]},
 }
 
+/**
+ * Where a prep level is stored.
+ *
+ * Unscoped it is `<phase>-<item>`, as it always was. A quote split into parts
+ * needs one per part: the interior and the exterior both have a "sand" item
+ * in their prep phase, and on an unscoped key the exterior's heavy sand would
+ * overwrite the interior's light one — same key, two different answers, last
+ * one typed wins and nothing on screen to say so.
+ */
+export const prepKey = (phaseId: string, itemId: string, scope = ''): string =>
+  `${scope}${phaseId}-${itemId}`
+
+/** The scope prefix for a part's own prep levels. */
+export const partScope = (partId: string): string => `${partId}::`
+
 /** V16 loadWorkflowSteps() — prep items at their chosen level, then each phase. */
-export function workflowStepNames(jobType: string, levels: Record<string, string>): string[] {
+export function workflowStepNames(
+  jobType: string, levels: Record<string, string>, scope = '',
+): string[] {
   const wf = JOB_WORKFLOWS[jobType]
   if (!wf) return []
   const out: string[] = []
   wf.phases.forEach(ph => {
     if (ph.isPrep) {
       ph.items?.forEach(item => {
-        const level = levels[`${ph.id}-${item.id}`] ?? item.def
+        const level = levels[prepKey(ph.id, item.id, scope)] ?? item.def
         if (level === 'None') return
         out.push(`Prep — ${item.label} [${level}]`)
       })
@@ -534,14 +551,39 @@ export function workflowStepNames(jobType: string, levels: Record<string, string
 }
 
 /** The default prep level for every item of a job type's prep phase. */
-export function defaultPrepLevels(jobType: string): Record<string, string> {
+export function defaultPrepLevels(jobType: string, scope = ''): Record<string, string> {
   const wf = JOB_WORKFLOWS[jobType]
   const out: Record<string, string> = {}
   wf?.phases.forEach(ph => {
     if (!ph.isPrep) return
-    ph.items?.forEach(item => { out[`${ph.id}-${item.id}`] = item.def })
+    ph.items?.forEach(item => { out[prepKey(ph.id, item.id, scope)] = item.def })
   })
   return out
+}
+
+/** The job types that have a workflow to load. */
+export const WORKFLOW_TYPES = Object.keys(JOB_WORKFLOWS)
+
+/**
+ * The workflow a part should start on.
+ *
+ * Taken from the substrates it actually holds, because that is what the part
+ * is: a part of nothing but exterior surfaces wants the exterior programme,
+ * whatever the job type says about the whole house. A part that mixes them,
+ * or holds none yet, keeps the quote's own job type — there is nothing better
+ * to guess from and guessing wrong costs more than not guessing.
+ */
+export function workflowForPart(
+  groups: string[], jobType: string, newBuild = false,
+): string {
+  const uniq = new Set(groups.filter(Boolean))
+  if (uniq.size !== 1) return jobType
+  const only = [...uniq][0]
+  if (only === 'Interior') return newBuild ? 'New build interior' : 'Interior repaint'
+  if (only === 'Exterior') return newBuild ? 'New build exterior' : 'Exterior repaint'
+  // Specialty has no workflow of its own; the quote's job type is the best
+  // available answer rather than a programme for the wrong trade.
+  return jobType
 }
 
 export const BENCHMARKS: [string, string][] = [
