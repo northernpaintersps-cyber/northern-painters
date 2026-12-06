@@ -10,7 +10,7 @@
 // logging in.
 
 import {
-  SUBSTRATES, SUB_BY_KEY, coatOf, unitLabel, subTotal,
+  SUBSTRATES, SUB_BY_KEY, coatOf, lineCoat, unitLabel, subTotal, CONDITION_LABEL,
   type SubEntry, type SubGroup, type SubUnit, type CoatSettings, type FinishSpec,
 } from './substrates'
 import type { QuantityExtraction } from './ai'
@@ -107,7 +107,6 @@ export function buildScope(input: BuildScopeInput): ScopeItem[] {
     if (!entry) continue
     if (!entry.inc && !includeExcluded) continue
 
-    const coat = coatOf(substrates, s.key)
     const spec = finishSpecs?.[s.key]
     const row = rowFor.get(s.key)
     const typed = subTotal(entry)
@@ -120,11 +119,22 @@ export function buildScope(input: BuildScopeInput): ScopeItem[] {
       if (qty <= 0 && !line.type && !line.notes) continue
 
       const id = `${s.key}::${line.id}`
+      // Each line's own coating, so a scope that lists "six existing, three
+      // new" does not print the same undercoat against both of them.
+      const coat = lineCoat(substrates, s.key, line)
+      // The condition goes in the title where it is not already said in the
+      // type the estimator typed, because "Doors interior — New" and "Doors
+      // interior — Existing" are two line items on the client's quote and
+      // reading them as one repeated line is the confusion worth avoiding.
+      const condWord = line.cond ? CONDITION_LABEL[line.cond] : ''
+      const saidAlready = condWord
+        && (line.type ?? '').toLowerCase().includes(condWord.toLowerCase())
+      const detail = [line.type, saidAlready ? '' : condWord].filter(Boolean).join(', ')
       out.push({
         id,
         key: s.key,
         lineId: line.id,
-        title: line.type ? `${s.label} — ${line.type}` : s.label,
+        title: detail ? `${s.label} — ${detail}` : s.label,
         type: line.type ?? '',
         group: s.group,
         qty,

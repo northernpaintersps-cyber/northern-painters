@@ -128,6 +128,18 @@ export interface TakeoffRow {
   key: string
   qty: number
   unit: SubUnit
+  /**
+   * The kind within the substrate — "Hollow core", "French", "Aluminium".
+   * Empty when the documents do not distinguish, which is most repaints.
+   */
+  type?: string
+  /**
+   * Existing surface or new work. The reason a row carries it: on a
+   * renovation the drawings show six doors staying and three being added,
+   * and those are two different jobs on one substrate. Returned as separate
+   * rows so the quantities never have to be unpicked later.
+   */
+  condition?: 'existing' | 'new' | ''
   /** The arithmetic behind the number, so a disagreement is diagnosable. */
   basis: string
   confidence: RowConfidence
@@ -171,10 +183,26 @@ export const TAKEOFF_TOOL = {
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['key', 'qty', 'unit', 'basis', 'confidence', 'sheets'],
+          required: ['key', 'qty', 'unit', 'type', 'condition', 'basis', 'confidence', 'sheets'],
           properties: {
             key: { type: 'string', enum: SUB_KEYS },
             qty: { type: 'number', description: 'The measured quantity in the unit for this key.' },
+            type: {
+              type: 'string',
+              description:
+                'The kind within this substrate, in the words the documents use — "Hollow core", '
+                + '"French", "Aluminium sliding", "Colorbond". "" when the documents do not '
+                + 'distinguish. Do not invent a type to look thorough.',
+            },
+            condition: {
+              type: 'string',
+              enum: ['existing', 'new', ''],
+              description:
+                'Whether this quantity is EXISTING surface being repainted or NEW work. '
+                + 'Return separate rows for the two — six existing doors and three new doors are '
+                + 'two rows of the same key, never one row of nine. "" only when the documents '
+                + 'genuinely do not say, which on a straight repaint is normal and correct.',
+            },
             unit: {
               type: 'string',
               enum: ['sqm', 'lm', 'qty'],

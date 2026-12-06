@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import {
   SUBSTRATES, GROUPS, GROUP_HDR, GROUP_BG, unitLabel, subTotal, newSubLine,
-  UC_OPTS, COLOUR_OPTS, defaultCoat, type CoatSettings,
+  UC_OPTS, COLOUR_OPTS, defaultCoat, lineCoat, conditionCoat, hasMixedCoats,
+  type CoatSettings, type Condition, type SubLine,
   type SubEntry, type SubGroup,
 } from '@/lib/substrates'
 import { APP_OPTS, FINISH_OPTS } from '@/lib/quoteData'
@@ -13,7 +14,7 @@ import { Trash2, SlidersHorizontal } from 'lucide-react'
  * one line per type — the type field is a combo box: pick a preset or type
  * your own.
  */
-export default function SubstratePicker({ value, onChange, groups = GROUPS, showCoating = false, highlight = '' }: {
+export default function SubstratePicker({ value, onChange, groups = GROUPS, showCoating = false, highlight = '', mixed = false }: {
   value: Record<string, SubEntry>
   onChange: (next: Record<string, SubEntry>) => void
   groups?: SubGroup[]
@@ -21,8 +22,19 @@ export default function SubstratePicker({ value, onChange, groups = GROUPS, show
   showCoating?: boolean
   /** Ring this substrate's row — the scope panel flashes the row it points at. */
   highlight?: string
+  /**
+   * A renovation: the same substrate holds existing surfaces and new ones.
+   * Turns on the per-line Existing / New choice and the per-line coating
+   * override, which is the only place that distinction can be made — no
+   * setting on the job can say "these six doors but not those three".
+   */
+  mixed?: boolean
 }) {
   const [openCoat, setOpenCoat] = useState<Set<string>>(new Set())
+  const [openLine, setOpenLine] = useState<Set<string>>(new Set())
+  const toggleLine = (id: string) => setOpenLine(o => {
+    const n = new Set(o); n.has(id) ? n.delete(id) : n.add(id); return n
+  })
   const toggleCoat = (key: string) => setOpenCoat(o => {
     const n = new Set(o); n.has(key) ? n.delete(key) : n.add(key); return n
   })
@@ -36,8 +48,21 @@ export default function SubstratePicker({ value, onChange, groups = GROUPS, show
   const setLine = (key: string, lineId: string, patch: Partial<SubEntry['lines'][0]>) =>
     setEntry(key, { lines: value[key].lines.map(l => l.id === lineId ? { ...l, ...patch } : l) })
 
-  const addLine = (key: string) =>
-    setEntry(key, { lines: [...value[key].lines, newSubLine()] })
+  const addLine = (key: string, cond: Condition = '') =>
+    setEntry(key, { lines: [...value[key].lines, { ...newSubLine(), cond }] })
+
+  /** Set or clear one field of a line's own coating override. */
+  const setLineCoat = (key: string, line: SubLine, patch: Partial<CoatSettings>) => {
+    const next = { ...(line.coat ?? {}), ...patch }
+    // A field set back to what the line would get anyway stops being an
+    // override, so the line goes on following the substrate afterwards.
+    const inherited = conditionCoat(
+      value[key]?.coat ?? defaultCoat(SUBSTRATES.find(x => x.key === key)), line.cond)
+    for (const k of Object.keys(next) as (keyof CoatSettings)[]) {
+      if (next[k] === inherited[k]) delete next[k]
+    }
+    setLine(key, line.id, { coat: Object.keys(next).length ? next : undefined })
+  }
 
   const delLine = (key: string, lineId: string) =>
     setEntry(key, { lines: value[key].lines.filter(l => l.id !== lineId) })
@@ -80,6 +105,12 @@ export default function SubstratePicker({ value, onChange, groups = GROUPS, show
                       <SlidersHorizontal size={12} />
                     </button>
                   )}
+                  {entry.inc && mixed && hasMixedCoats(value, s.key) && (
+                    <span title="The lines of this substrate are not all coated the same way"
+                      className="text-[10px] font-semibold text-[#92400e] bg-[#fef3c7] rounded-[5px] px-1.5 py-0.5 whitespace-nowrap">
+                      mixed coats
+                    </span>
+                  )}
                   {entry.inc && (
                     <button onClick={() => addLine(s.key)}
                       className="px-2.5 py-1 border-[1.5px] border-dashed border-[#2563eb] rounded-[7px] text-[11px] text-[#2563eb] font-semibold whitespace-nowrap">
@@ -91,7 +122,24 @@ export default function SubstratePicker({ value, onChange, groups = GROUPS, show
                 {entry.inc && (
                   <div className="mt-2 flex flex-col gap-1.5">
                     {entry.lines.map(l => (
-                      <div key={l.id} className="flex items-center gap-1.5 flex-wrap bg-[#f8f8f6] rounded-lg px-2 py-1.5">
+                      <div key={l.id} className="bg-[#f8f8f6] rounded-lg px-2 py-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {/* Existing or new. On a renovation this is the field
+                            that decides whether the line gets a primer, so it
+                            sits first, before the type. */}
+                        {mixed && (
+                          <select value={l.cond ?? ''}
+                            onChange={e => setLine(s.key, l.id, { cond: e.target.value as Condition })}
+                            title="Existing surface to repaint, or new work to prime"
+                            className={`px-1 py-1 text-[11px] border rounded bg-white ${
+                              l.cond === 'new' ? 'border-[#2563eb] text-[#2563eb] font-semibold'
+                                : l.cond === 'existing' ? 'border-[#0a7c4e] text-[#0a7c4e] font-semibold'
+                                : 'border-black/20 text-[#999]'}`}>
+                            <option value="">—</option>
+                            <option value="existing">Existing</option>
+                            <option value="new">New</option>
+                          </select>
+                        )}
                         {/* Combo box — pick a preset type or type a new one */}
                         <input list={s.typeOpts.length ? `types-${s.key}` : undefined}
                           value={l.type} placeholder={s.typeOpts.length ? 'Type… (or enter your own)' : 'Type / detail'}
@@ -109,9 +157,67 @@ export default function SubstratePicker({ value, onChange, groups = GROUPS, show
                         <input value={l.notes} placeholder="Notes…"
                           onChange={e => setLine(s.key, l.id, { notes: e.target.value })}
                           className="flex-1 min-w-[90px] px-1.5 py-1 text-[11px] bg-white border border-black/20 rounded" />
+                        {mixed && showCoating && (
+                          <button onClick={() => toggleLine(l.id)}
+                            title={l.coat ? 'This line has its own coating' : 'Give this line its own coating'}
+                            className={`px-1.5 py-1 rounded border text-[10px] ${
+                              l.coat ? 'border-[#2563eb] text-[#2563eb] bg-blue-50 font-semibold'
+                                : openLine.has(l.id) ? 'border-[#2563eb] text-[#2563eb]'
+                                : 'border-black/20 text-[#999]'}`}>
+                            <SlidersHorizontal size={11} />
+                          </button>
+                        )}
                         {entry.lines.length > 1 && (
                           <button onClick={() => delLine(s.key, l.id)} className="text-[#c0392b]"><Trash2 size={12} /></button>
                         )}
+                      </div>
+
+                      {/* What this line is actually painted with: the
+                          substrate's settings, then whatever the condition
+                          implies, then anything set here. Shown as the
+                          resolved figures rather than the override alone, so
+                          there is no guessing what a blank field inherits. */}
+                      {mixed && showCoating && (openLine.has(l.id) || l.coat) && (() => {
+                        const lc = lineCoat(value, s.key, l)
+                        const over = (k: keyof CoatSettings) => l.coat && k in l.coat
+                        return (
+                          <div className="mt-1.5 flex flex-wrap items-end gap-2 border-t border-black/[0.06] pt-1.5">
+                            {([
+                              ['Undercoat', lc.uc, UC_OPTS, 'uc'],
+                              ['UC application', lc.ucApp, APP_OPTS, 'ucApp'],
+                              ['Finish', lc.fin, FINISH_OPTS, 'fin'],
+                            ] as [string, string, string[], keyof CoatSettings][]).map(([label, val, opts, k]) => (
+                              <div key={label}>
+                                <div className={`text-[9px] mb-0.5 ${over(k) ? 'text-[#2563eb] font-semibold' : 'text-[#999]'}`}>{label}</div>
+                                <select value={val}
+                                  onChange={e => setLineCoat(s.key, l, { [k]: e.target.value } as Partial<CoatSettings>)}
+                                  className={`text-[11px] px-1 py-0.5 border rounded bg-white ${over(k) ? 'border-[#2563eb]' : 'border-black/20'}`}>
+                                  {opts.map(o => <option key={o}>{o}</option>)}
+                                </select>
+                              </div>
+                            ))}
+                            {([
+                              ['UC coats', lc.ucCoats, 0, 3, 'ucCoats'],
+                              ['Top coats', lc.topCoats, 1, 4, 'topCoats'],
+                            ] as [string, number, number, number, keyof CoatSettings][]).map(([label, val, min, max, k]) => (
+                              <div key={label}>
+                                <div className={`text-[9px] mb-0.5 ${over(k) ? 'text-[#2563eb] font-semibold' : 'text-[#999]'}`}>{label}</div>
+                                <input type="number" min={min} max={max} value={val}
+                                  onChange={e => setLineCoat(s.key, l, {
+                                    [k]: Math.max(min, Math.min(max, parseInt(e.target.value) || min)),
+                                  } as Partial<CoatSettings>)}
+                                  className={`w-12 text-[11px] px-1 py-0.5 border rounded bg-white ${over(k) ? 'border-[#2563eb]' : 'border-black/20'}`} />
+                              </div>
+                            ))}
+                            {l.coat && (
+                              <button onClick={() => setLine(s.key, l.id, { coat: undefined })}
+                                className="text-[10px] text-[#666] underline pb-1">
+                                follow the substrate
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })()}
                       </div>
                     ))}
                   </div>

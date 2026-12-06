@@ -4,7 +4,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, selectAll } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth'
 import { genId, today } from '@/lib/utils'
-import { substrateTotals } from '@/lib/substrates'
+import { substrateTotals, type Condition } from '@/lib/substrates'
+import { applyTakeoffLines } from '@/lib/takeoffApply'
 import SiteVisitEditor, { emptySVState, normaliseSV, type SVState } from '@/components/SiteVisitEditor'
 import {
   Plus, Loader2, Trash2, Edit2, Calculator, ArrowUpDown, X, Camera, MapPin,
@@ -150,16 +151,29 @@ export default function SiteVisits() {
 
       // Returned rather than pushed: the editor keeps its own copy of the
       // state, so a parent setState here would never reach it.
-      const subs = { ...state.substrates }
+      // Each observation lands on its own line, matched by what it is: a
+      // renovation returns the same substrate twice, once existing and once
+      // new, and writing both into line zero would keep only the second.
+      let subs = applyTakeoffLines(state.substrates, scope.observations
+        .filter(o => (o.qty ?? 0) > 0)
+        .map(o => ({ key: o.key, qty: o.qty!, cond: (o.work ?? '') as Condition })))
+
+      // The condition and prep the photo showed, written onto the line the
+      // observation produced — and onto the substrate even where there was
+      // no quantity to measure, since "needs stripping" is worth keeping
+      // whether or not anyone has measured it yet.
       scope.observations.forEach(o => {
+        const note = [o.condition, o.prep].filter(Boolean).join(' · ')
+        if (!note) return
         const entry = subs[o.key] ?? { inc: false, lines: [newSubLine()] }
         const lines = entry.lines.length ? [...entry.lines] : [newSubLine()]
-        lines[0] = {
-          ...lines[0],
-          qty: o.qty ?? lines[0].qty,
-          notes: [o.condition, o.prep].filter(Boolean).join(' · ') || lines[0].notes,
-        }
-        subs[o.key] = { ...entry, inc: true, lines }
+        const cond = (o.work ?? '') as Condition
+        const at = lines.findIndex(l => (l.cond ?? '') === cond)
+        const i = at >= 0 ? at : 0
+        // Not overwritten: a note already typed on site was typed by someone
+        // standing in front of the surface.
+        if (!lines[i].notes) lines[i] = { ...lines[i], notes: note }
+        subs = { ...subs, [o.key]: { ...entry, inc: true, lines } }
       })
       const added = [scope.summary, scope.scopeNotes && `To check: ${scope.scopeNotes}`]
         .filter(Boolean).join('\n')

@@ -560,6 +560,16 @@ The same drawings should give the same answer twice. What makes them differ is r
 
 For every row, write the arithmetic into "basis" — the rooms or facades and their dimensions, ending in the total. "Bed1 3.6x3.2 + Bed2 3.0x3.4 + Living 4.2x5.0 = 44.5", not "measured from the floor plan". Put the full room-by-room working in extractionSummary.
 
+EXISTING WORK AND NEW WORK ARE DIFFERENT JOBS
+A renovation has both on the same house, and they are not priced the same: new substrates are bare and need a primer, existing ones are sealed and need preparation instead. So split them.
+- Return SEPARATE ROWS for the same key: six existing doors and three new doors are two rows of doors_i, never one row of nine. Put "existing" or "new" in condition on each.
+- What makes work NEW: a drawing marks it new, proposed, or added; a demolition plan shows it replacing something; a schedule lists it as supply-and-install; it is part of an extension, a new wall, a new opening. Existing work is what stays: marked existing, retained, to remain, or simply already drawn in the base plan.
+- Where the documents genuinely do not say, return "" rather than guessing. On a straight repaint everything is existing and "" is also acceptable — do not invent a split that the documents do not show.
+- Say which it was in basis, with what told you: "Bed1+Bed2 existing 4 doors; new ensuite opening 2 doors (demo plan A-01) = 2".
+
+TYPES WITHIN A SUBSTRATE
+Where the documents distinguish kinds of the same substrate, split those too and name the kind in type, in the documents' own words — "Hollow core", "French", "Aluminium sliding", "Colorbond". A door schedule that lists eight hollow core and two solid timber is two rows. Where nothing distinguishes them, return "" — a type you invented to look thorough is worse than none, because it reads as something the drawings said.
+
 THE SUBSTRATE TABLE IS AUTHORITATIVE
 Use only these keys. Each row states the unit the number must be in and exactly what the number counts. A quantity in the wrong unit is worse than no quantity at all, because it looks usable. If a surface does not fit any key, describe it in scopeNotes rather than forcing it into the nearest one.
 
@@ -569,6 +579,7 @@ BEFORE YOU ANSWER, CHECK
 - Total ceiling area should be close to the total floor area.
 - Wall area is normally two to four times ceiling area at a 2.4-2.7 m stud.
 - Architrave and door counts should be in the same ballpark as each other.
+- Existing + new rows of the same key should total what you would have returned as one row. Splitting must not change the quantity.
 - Every count is a whole number.
 - Anything that fails these checks: fix it, or keep it and explain it in scopeNotes.
 
@@ -700,6 +711,13 @@ export interface ScopeObservation {
   key: string
   qty: number | null
   unit: SubUnit
+  /**
+   * Existing surface or new work — a separate thing from `condition`, which
+   * is how worn the paint is. Bare timber is new work in perfect condition;
+   * sound paint on a twenty-year-old door is existing work in good condition.
+   * Only one of those wants a primer.
+   */
+  work?: 'existing' | 'new' | ''
   /** Where the number came from, or why there is none. */
   basis: string
   condition: string
@@ -731,6 +749,12 @@ WHAT A PHOTOGRAPH CAN AND CANNOT TELL YOU
 THE ESTIMATOR'S NOTES ARE AUTHORITATIVE
 A note saying "hallway is about forty square metres" is a measurement; use it and say so in basis. A note contradicting what you think you see is right and you are wrong — these were taken standing in the room.
 
+EXISTING SURFACES AND NEW WORK
+A renovation has both in the same room, and a photograph usually shows which is which: bare timber, raw MDF, unpainted plasterboard, plaster still showing joint compound, a frame with the joiner's label on it, trim with no paint on it at all. That is NEW work and it needs a primer. Paint that is chalking, peeling, yellowed or simply old is EXISTING work and it does not.
+- Put "new" or "existing" in work on every observation you are confident about, and "" where the photo does not show it.
+- Where one surface is both — half the architraves replaced, the rest original — return TWO observations of the same key, one "existing" and one "new", and say in basis how you told them apart. Do not average them into one.
+- Never infer new work from the room looking renovated. A freshly plastered wall is new; a room that has been tidied is not.
+
 THE SUBSTRATE TABLE IS AUTHORITATIVE
 Use only these keys, with the unit each states. A surface that fits no key goes in scopeNotes rather than being forced into the nearest one.
 
@@ -752,7 +776,7 @@ const PHOTO_SCOPE_TOOL = {
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['key', 'qty', 'unit', 'basis', 'condition', 'prep', 'confidence', 'photos'],
+          required: ['key', 'qty', 'unit', 'work', 'basis', 'condition', 'prep', 'confidence', 'photos'],
           properties: {
             key: { type: 'string', enum: SUB_KEYS },
             qty: {
@@ -760,8 +784,15 @@ const PHOTO_SCOPE_TOOL = {
               description: 'Only from a stated measurement or a reliable count. null otherwise — never estimated from perspective.',
             },
             unit: { type: 'string', enum: ['sqm', 'lm', 'qty'] },
+            work: {
+              type: 'string',
+              enum: ['existing', 'new', ''],
+              description:
+                'EXISTING painted surface being repainted, or NEW work needing a primer — bare '
+                + 'timber, raw MDF, unpainted plasterboard. "" when the photo does not show which.',
+            },
             basis: { type: 'string', description: 'Where the number came from, or what is needed to get one.' },
-            condition: { type: 'string', description: 'What the surface looks like now.' },
+            condition: { type: 'string', description: 'What the surface looks like now — chalking, peeling, sound.' },
             prep: { type: 'string', description: 'The preparation this surface needs before coating.' },
             confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
             photos: {
@@ -844,6 +875,7 @@ export async function photosToScope(
       key: String(o.key),
       qty: Number.isFinite(Number(o.qty)) && Number(o.qty) > 0 ? Number(o.qty) : null,
       unit: (o.unit === 'sqm' || o.unit === 'lm' || o.unit === 'qty') ? o.unit : SUB_BY_KEY[o.key].unit,
+      work: o.work === 'existing' || o.work === 'new' ? o.work : '',
       basis: String(o.basis ?? ''),
       condition: String(o.condition ?? ''),
       prep: String(o.prep ?? ''),
@@ -861,13 +893,29 @@ export async function photosToScope(
 }
 
 /** Drop rows we cannot use, and flag the ones that are suspect but keep them. */
-function cleanRows(raw: any): TakeoffRow[] {
+/**
+ * The identity of a takeoff row.
+ *
+ * Rows are merged when the model splits one surface over two of them, which
+ * it does — but a renovation's six existing doors and three new doors are
+ * also two rows of one key, and merging those would undo the split the
+ * moment it arrived. So the identity includes what makes them different
+ * work: the kind, and whether it is existing or new.
+ */
+const rowIdentity = (key: string, type: string, cond: string | undefined) =>
+  `${key}|${type.trim().toLowerCase()}|${cond}`
+
+export function cleanRows(raw: any): TakeoffRow[] {
   const seen = new Map<string, TakeoffRow>()
   for (const r of Array.isArray(raw) ? raw : []) {
     const key = String(r?.key ?? '')
     const sub = SUB_BY_KEY[key]
     const qty = Number(r?.qty)
     if (!sub || !Number.isFinite(qty) || qty <= 0) continue
+    // Anything but the two known words reads as "not stated", which is the
+    // honest default: a guessed condition decides whether paint is bought.
+    const condition: TakeoffRow['condition'] =
+      r?.condition === 'existing' || r?.condition === 'new' ? r.condition : ''
     const row: TakeoffRow = {
       key,
       qty,
@@ -875,11 +923,14 @@ function cleanRows(raw: any): TakeoffRow[] {
       // the most expensive failure mode here and has to reach the estimator,
       // not be quietly papered over.
       unit: (r?.unit === 'sqm' || r?.unit === 'lm' || r?.unit === 'qty') ? r.unit : sub.unit,
+      type: String(r?.type ?? '').trim(),
+      condition,
       basis: String(r?.basis ?? ''),
       confidence: (r?.confidence === 'low' || r?.confidence === 'medium') ? r.confidence : 'high',
       sheets: Array.isArray(r?.sheets) ? r.sheets.map(String) : [],
     }
-    const prev = seen.get(key)
+    const id = rowIdentity(key, row.type ?? '', condition)
+    const prev = seen.get(id)
     if (prev) {
       // The model occasionally splits one substrate over two rows.
       prev.qty += row.qty
@@ -887,7 +938,7 @@ function cleanRows(raw: any): TakeoffRow[] {
       prev.sheets = [...new Set([...prev.sheets, ...row.sheets])]
       if (row.confidence === 'low') prev.confidence = 'low'
     } else {
-      seen.set(key, row)
+      seen.set(id, row)
     }
   }
   return [...seen.values()]

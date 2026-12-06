@@ -102,6 +102,18 @@ export interface Service {
   exterior: boolean
   /** New work rather than a repaint: primer over bare substrate, spray. */
   newBuild: boolean
+  /**
+   * Both at once: existing surfaces to repaint and new ones to treat as new
+   * build, on the same job.
+   *
+   * It cannot be a third value of newBuild, because the answer is genuinely
+   * "both" and every caller that asks is asking about a surface, not about
+   * the job. What this flag does is turn on the per-line Existing / New
+   * choice, so the question is asked where it can be answered: a renovation
+   * has six doors to repaint and three to prime, and no setting on the job
+   * can say that.
+   */
+  mixed?: boolean
   /** How the job usually arrives, which decides what the upload card offers. */
   input: 'drawings' | 'photos' | 'manual'
   /** The substrates this service normally touches, to focus the picker. */
@@ -126,6 +138,15 @@ export const SERVICES: Service[] = [
     suggests: [...EXT_CORE, 'posts', 'balustrades', 'garage_e'] },
   { id: 'New build full', interior: true, exterior: true, newBuild: true, input: 'drawings',
     suggests: [...INT_CORE, ...INT_WET, ...EXT_CORE, 'wardrobes', 'garage_e'] },
+  // A renovation is not a repaint with some new work in it, nor a new build
+  // with some old: the two sit side by side on the same substrate, and the
+  // per-line condition is what tells them apart.
+  { id: 'Renovation', interior: true, exterior: true, newBuild: false, mixed: true, input: 'photos',
+    suggests: [...INT_CORE, ...INT_WET, ...EXT_CORE, 'wardrobes', 'garage_e'] },
+  { id: 'Renovation interior', interior: true, exterior: false, newBuild: false, mixed: true, input: 'photos',
+    suggests: [...INT_CORE, ...INT_WET, 'wardrobes'] },
+  { id: 'Renovation exterior', interior: false, exterior: true, newBuild: false, mixed: true, input: 'photos',
+    suggests: [...EXT_CORE, 'posts', 'balustrades', 'garage_e', 'decks'] },
   { id: 'Deck and timber coating', interior: false, exterior: true, newBuild: false, input: 'photos',
     suggests: ['decks', 'deck_paint', 'balustrades', 'posts', 'timber_stain'] },
   { id: 'Limewash and specialty', interior: true, exterior: true, newBuild: false, input: 'photos',
@@ -316,6 +337,81 @@ export const JOB_WORKFLOWS: Record<string, { phases: Phase[] }> = {
     { id:'gables',    name:'Gables' },
     { id:'walls_e',   name:'Walls — exterior' },
     { id:'trims_e',   name:'Architraves, frames, windows, doors, handrails (exterior)' },
+    { id:'floors',    name:'Floors, decks, concrete, driveway, steps' },
+    { id:'touchups',  name:'Touch ups' },
+    { id:'cleanup',   name:'Clean up and pack up' },
+  ]},
+  // A renovation runs both sequences on the same site. The prep is a
+  // repaint's — washing, filling, gapping, stain blocking, all of which the
+  // existing surfaces need and the new work does not — and the priming step
+  // is the new build's, limited to the new substrates rather than applied to
+  // everything. Keeping them as separate steps is what lets the hours against
+  // each be honest: priming nine new door frames is not the same step as
+  // sanding back twenty years of enamel.
+  'Renovation': { phases: [
+    { id:'prep', name:'Prep', isPrep:true, items:[
+      { id:'site_setup',  label:'Site set up',                      def:'Low' },
+      { id:'cleaning',    label:'Cleaning (internal surfaces)',     def:'Medium' },
+      { id:'furniture',   label:'Moving furniture',                 def:'Low' },
+      { id:'press_wash',  label:'Pressure washing (exterior)',      def:'Medium' },
+      { id:'mould_treat', label:'Mould treating',                   def:'Low' },
+      { id:'masking',     label:'Covering and masking',             def:'Medium' },
+      { id:'filling',     label:'Filling, sanding and dusting off', def:'Medium' },
+      { id:'gapping',     label:'Gapping',                          def:'Low' },
+      { id:'spot_prime',  label:'Spot priming and stain blocking',  def:'Medium' },
+      { id:'rust_treat',  label:'Rust treating',                    def:'None' },
+    ]},
+    { id:'prime_new', name:'Prime new substrates only (1 coat)' },
+    { id:'gap_new',   name:'Gapping to new work (after primer)' },
+    { id:'ceilings',  name:'Ceilings' },
+    { id:'trims_i',   name:'Trims and doors — interior (semi-gloss)' },
+    { id:'walls_i',   name:'Walls — interior' },
+    { id:'gutters',   name:'Gutters' },
+    { id:'fascia',    name:'Fascia boards' },
+    { id:'eaves',     name:'Eaves and soffits' },
+    { id:'walls_e',   name:'Walls — exterior' },
+    { id:'trims_e',   name:'Architraves, frames, windows, doors, handrails (exterior)' },
+    { id:'floors',    name:'Floors, decks, concrete, driveway, steps' },
+    { id:'touchups',  name:'Touch ups' },
+    { id:'cleanup',   name:'Clean up and pack up' },
+  ]},
+  'Renovation interior': { phases: [
+    { id:'prep', name:'Prep', isPrep:true, items:[
+      { id:'site_setup',  label:'Site set up',                      def:'Low' },
+      { id:'cleaning',    label:'Cleaning (walls, surfaces)',       def:'Medium' },
+      { id:'furniture',   label:'Moving furniture',                 def:'Low' },
+      { id:'masking',     label:'Covering and masking',             def:'Medium' },
+      { id:'filling',     label:'Filling, sanding and dusting off', def:'Medium' },
+      { id:'gapping',     label:'Gapping',                          def:'Low' },
+      { id:'spot_prime',  label:'Spot priming and stain blocking',  def:'Medium' },
+    ]},
+    { id:'prime_new', name:'Prime new substrates only (1 coat)' },
+    { id:'gap_new',   name:'Gapping to new work (after primer)' },
+    { id:'ceilings',  name:'Ceilings' },
+    { id:'trims',     name:'Trims and doors (semi-gloss)' },
+    { id:'walls',     name:'Walls' },
+    { id:'touchups',  name:'Touch ups' },
+    { id:'cleanup',   name:'Clean up and pack up' },
+  ]},
+  'Renovation exterior': { phases: [
+    { id:'prep', name:'Prep', isPrep:true, items:[
+      { id:'site_setup',  label:'Site set up',                      def:'Low' },
+      { id:'press_wash',  label:'Pressure washing',                 def:'Medium' },
+      { id:'mould_treat', label:'Mould treating',                   def:'Low' },
+      { id:'masking',     label:'Covering and masking',             def:'Medium' },
+      { id:'filling',     label:'Filling, sanding and dusting off', def:'Medium' },
+      { id:'gapping',     label:'Gapping',                          def:'Low' },
+      { id:'spot_prime',  label:'Spot priming and stain blocking',  def:'Medium' },
+      { id:'rust_treat',  label:'Rust treating',                    def:'None' },
+    ]},
+    { id:'prime_new', name:'Prime new substrates only (1 coat)' },
+    { id:'gap_new',   name:'Gapping to new work (after primer)' },
+    { id:'gutters',   name:'Gutters' },
+    { id:'fascia',    name:'Fascia boards' },
+    { id:'eaves',     name:'Eaves and soffits' },
+    { id:'gables',    name:'Gables' },
+    { id:'walls',     name:'Walls (weatherboards, cladding, rendered)' },
+    { id:'trims',     name:'Architraves, frames, windows, doors, handrails' },
     { id:'floors',    name:'Floors, decks, concrete, driveway, steps' },
     { id:'touchups',  name:'Touch ups' },
     { id:'cleanup',   name:'Clean up and pack up' },
