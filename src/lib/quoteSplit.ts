@@ -96,6 +96,14 @@ export interface DirectCosts {
   labourByPart: Record<string, number>
 }
 
+/** The pricing a part may decide for itself. Absent fields follow the quote. */
+export interface PartPricing {
+  waste?: number
+  contingency?: number
+  overheadPct?: number
+  travelCost?: number
+}
+
 /** A phase, as the quote builder holds it. `part` pins it to a priced part. */
 export interface SplitProcess {
   name: string
@@ -128,10 +136,22 @@ export function directCosts(input: {
    *  to the crew size, and costing it at one painter here instead would
    *  distribute those steps' labour short of what the quote charged. */
   defaultNp?: number
+  /**
+   * Crew size a part decided for itself, for steps that do not say their own.
+   *
+   * A step that lands wholly in one part is done by that part's crew — two
+   * inside, four on the scaffold — so costing it at the quote's crew size
+   * prices one of them wrong. A step spread across parts has no single crew
+   * and keeps the quote's.
+   */
+  npByPart?: Record<string, number>
+  /** Which surfaces each part holds, to tell where an unpinned step lands. */
+  keysByPart?: Record<string, string[]>
 }): DirectCosts {
   const {
     keys, labourByKey, materialsByKey = {}, processes,
     avgRate = 0, weight = {}, partIds, defaultNp = 1,
+    npByPart, keysByPart,
   } = input
   const labour: Record<string, number> = Object.fromEntries(keys.map(k => [k, 0]))
   const materials: Record<string, number> = Object.fromEntries(keys.map(k => [k, 0]))
@@ -144,11 +164,31 @@ export function directCosts(input: {
     return !partIds || partIds.includes(s) ? s : null
   }
 
+  /**
+   * The one part a step belongs to, or null if it straddles them.
+   *
+   * Worked out before the step is costed, because which part it lands in
+   * decides whose crew size it is costed at.
+   */
+  const landsOn = (p: SplitProcess): string | null => {
+    const pinned = realPart(p.part)
+    if (pinned) return pinned
+    if (!keysByPart) return null
+    const covers = (p.covers ?? []).filter(k => keys.includes(k))
+    if (!covers.length) return null
+    const hit = Object.entries(keysByPart)
+      .filter(([, ks]) => covers.some(k => ks.includes(k)))
+      .map(([id]) => id)
+    return hit.length === 1 ? hit[0] : null
+  }
+
   if (labourByKey && Object.keys(labourByKey).length) {
     for (const k of keys) labour[k] += Number(labourByKey[k]) || 0
   } else if (processes?.length) {
     for (const p of processes) {
-      const cost = stepLabour(p, avgRate, defaultNp)
+      const home = landsOn(p)
+      const np = (home && npByPart?.[home]) || defaultNp
+      const cost = stepLabour(p, avgRate, np)
       if (cost <= 0) continue
 
       // Pinned by hand: the whole step belongs to that part. Its `covers`
@@ -252,6 +292,20 @@ export interface PricingInput {
   equipByPart?: Record<string, number>
   travelCost: number
   /**
+   * What a part decided for itself, where it did.
+   *
+   * The percentages above describe the quote; a part that disagrees says so
+   * here. An absent part, or an absent field, takes the quote's — so a split
+   * nobody has set per-part prices exactly as it always did, which is what
+   * keeps the groups summing to the undivided total in that case.
+   *
+   * Where a part does set its own, the groups deliberately stop summing to
+   * the quote's headline figure: an exterior that carries more overhead
+   * costs more, and the headline has to follow the parts rather than the
+   * parts being bent back to the headline.
+   */
+  byPart?: Record<string, PartPricing>
+  /**
    * True when the quote prices from the adjusted total — i.e. an estimate has
    * been generated. False means the plain running subtotal, which applies no
    * percentages and does include equipment.
@@ -332,6 +386,32 @@ export function priceGroups(
       : (restShare > 0 ? spare * (shares[i] / restShare) : 0)
   }
 
+  /**
+   * A percentage as it applies to one part: its own where it set one, the
+   * quote's otherwise. A part that sets nothing is priced by exactly the
+   * arithmetic that ran before per-part pricing existed.
+   */
+  const pctOf = (i: number, field: 'contingency' | 'waste' | 'overheadPct') => {
+    const own = p.byPart?.[defs[i].id]?.[field]
+    return n(own === undefined || own === null ? (p as any)[field] : own)
+  }
+
+  /**
+   * Travel, where a part pays its own.
+   *
+   * The quote's travel is apportioned by labour — driving to a job is paid
+   * for in hours on site — but a part can name its own figure, and then the
+   * quote's is shared over only the parts that did not, re-based over their
+   * labour alone. Otherwise naming the exterior's travel would quietly move
+   * the interior's.
+   */
+  const ownTravel = defs.map(d => p.byPart?.[d.id]?.travelCost)
+  const travelSet = ownTravel.map(v => v !== undefined && v !== null)
+  const restLabShare = defs.reduce((t, _, i) => t + (travelSet[i] ? 0 : labShares[i]), 0)
+  const travelOf = (i: number) => travelSet[i]
+    ? n(ownTravel[i])
+    : (restLabShare > 0 ? n(p.travelCost) * (labShares[i] / restLabShare) : 0)
+
   const consOf = splitCost(p.consTotal, p.consByPart)
   const equipOf = splitCost(p.equipTotal, p.equipByPart)
   // Extra materials sit inside the quote's materials total but belong to no
@@ -350,14 +430,15 @@ export function priceGroups(
       return { d, labour, materials, shared, total: labour + materials + shared }
     }
     const labour = (rawLab[i] * labScale + direct.unattributedLabour * share)
-      * (1 + n(p.contingency) / 100)
+      * (1 + pctOf(i, 'contingency') / 100)
     // Paint and extra materials scale together, because the quote's materials
     // override covers both; consumables ride in after, before waste.
-    const materials = ((rawMat[i] + extraOf(i)) * matScale + consOf(i)) * (1 + n(p.waste) / 100)
+    const materials = ((rawMat[i] + extraOf(i)) * matScale + consOf(i))
+      * (1 + pctOf(i, 'waste') / 100)
     // Hire carries overhead but not waste — you do not waste a scaffold.
     const equip = equipOf(i)
-    const travel = n(p.travelCost) * labShares[i]
-    const overhead = (labour + materials + equip) * (n(p.overheadPct) / 100)
+    const travel = travelOf(i)
+    const overhead = (labour + materials + equip) * (pctOf(i, 'overheadPct') / 100)
     return { d, labour, materials, shared: equip + overhead + travel,
              total: labour + materials + equip + overhead + travel }
   })
@@ -406,6 +487,8 @@ export function splitQuote(input: {
   weight?: Record<string, number>
   /** Painters on a step that does not say its own. */
   defaultNp?: number
+  /** Crew size a part decided for itself. */
+  npByPart?: Record<string, number>
   pricing: PricingInput
 }): SplitResult {
   const keys = quotedKeys(input.substrates)
@@ -422,6 +505,8 @@ export function splitQuote(input: {
     weight: input.weight,
     partIds: defs.map(d => d.id),
     defaultNp: input.defaultNp,
+    npByPart: input.npByPart,
+    keysByPart: Object.fromEntries(defs.map(d => [d.id, d.keys])),
   })
 
   const assigned = new Set(defs.flatMap(d => d.keys))
