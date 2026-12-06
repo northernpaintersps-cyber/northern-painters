@@ -7,8 +7,14 @@ import { useAuth } from '@/lib/auth'
 import { quoteStage, SETTABLE_STAGES, QUOTE_STAGES, quoteValue } from '@/lib/quoteStatus'
 import { Modal } from '@/components/ui/Modal'
 import { fmtCurrency, fmtDate } from '@/lib/utils'
+import { useBusinessSettings } from '@/pages/SettingsPage'
+import { buildQuoteHTML, defaultQuoteNo } from '@/lib/quoteDoc'
+import { normaliseSubstrates } from '@/lib/substrates'
 import {
-  Loader2, Trash2, Eye, Pencil, Hammer, Lock, ArrowUpDown, X, FileText, Copy,
+  combinePieces, combineProblems, coatRowsFor, piecePrice, type QuotePiece,
+} from '@/lib/quoteSections'
+import {
+  Loader2, Trash2, Eye, Pencil, Hammer, Lock, ArrowUpDown, X, FileText, Copy, FileDown,
 } from 'lucide-react'
 
 type Row = Record<string, any>
@@ -103,6 +109,9 @@ export default function Quotes() {
   const [status, setStatus] = useState('')
   const [asc, setAsc] = useState(false)
   const [viewing, setViewing] = useState<Row | null>(null)
+  const { data: biz } = useBusinessSettings()
+  /** Quotes ticked for combining into one document. */
+  const [picked, setPicked] = useState<string[]>([])
 
   const rows = useMemo(() => {
     const s = q.toLowerCase()
@@ -157,6 +166,53 @@ export default function Quotes() {
       sessionStorage.setItem('np_reopen_quote', JSON.stringify({ ...state, client: `${quote.client} (copy)` }))
     } catch {}
     nav('/quotes/build')
+  }
+
+  // ── Two saved quotes, one document ──────────────────────
+  //
+  // The interior was quoted in March and the exterior in May, each a quote in
+  // its own right, and the client now wants one page. The prices stay apart —
+  // one line each, so either can be accepted on its own — and the rest of the
+  // document is merged, because it describes one job at one address.
+  const chosen = useMemo(
+    () => picked.map(id => quotes.find(x => x.id === id)).filter(Boolean) as Row[],
+    [picked, quotes])
+  const problems = picked.length ? combineProblems(chosen) : []
+
+  function combine() {
+    if (problems.length) return
+    const pieces: QuotePiece[] = chosen.map(x => {
+      const st = (x.state ?? {}) as any
+      return {
+        // The job type is what distinguishes them to the client: "Interior
+        // Painting", "Exterior Repaint". The quote number is the fallback,
+        // because an unlabelled line is a price for nothing.
+        label: x.job_type || st.jobType || x.quote_no || 'Works',
+        price: piecePrice(x.locked_price, x.quote_ex_gst),
+        days: Number(x.est_days) || 0,
+        coatRows: coatRowsFor(normaliseSubstrates(st.substrates ?? st.qty), st.finishSpecs ?? {}),
+      }
+    })
+    const all = combinePieces(pieces)
+    const first = chosen[0]
+    const w = window.open('', '_blank')
+    if (!w) return
+    w.document.write(buildQuoteHTML({
+      docType: 'Quotation',
+      to: first.client ?? '',
+      // Both job types, so the heading says what the combined document covers.
+      proj: pieces.map(p => p.label).join(' + '),
+      jobType: first.job_type ?? '',
+      site: chosen.map(x => x.address).find(a => a?.trim()) ?? '',
+      qno: defaultQuoteNo(),
+      dur: all.days ? `${all.days.toFixed(1)} days` : '',
+      coatRows: all.coatRows,
+      lines: all.lines,
+      biz,
+      origin: window.location.origin,
+    }))
+    w.document.close()
+    setTimeout(() => w.print(), 500)
   }
 
   if (isLoading) return (
@@ -246,6 +302,35 @@ create policy "Users own their quotes" on np_quotes for all using (auth.uid() = 
         )}
       </div>
 
+      {picked.length > 0 && (
+        <div className="mb-3 bg-white border border-blue-200 rounded-xl p-3 flex items-start gap-3 flex-wrap">
+          <div className="flex-1 min-w-[200px]">
+            <div className="text-[13px] font-semibold text-gray-900">
+              {picked.length} quote{picked.length === 1 ? '' : 's'} ticked to combine
+            </div>
+            <div className="text-[11.5px] text-gray-600">
+              {chosen.map(x => x.job_type || x.quote_no || 'Works').join(' + ')}
+              {problems.length === 0 && ` — ${fmtCurrency(chosen.reduce((t, x) => t + piecePrice(x.locked_price, x.quote_ex_gst), 0), 0)} ex GST in total`}
+            </div>
+            {/* Refused rather than printed: one client's name over another's
+                work, with a total covering both, is the mistake worth stopping. */}
+            {problems.map((p, i) => (
+              <div key={i} className="mt-1 text-[11.5px] text-[#c0392b]">{p}</div>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <button onClick={combine} disabled={problems.length > 0}
+              className="flex items-center gap-1 px-2.5 py-1.5 text-[12.5px] bg-blue-600 disabled:opacity-40 text-white rounded-lg hover:bg-blue-700">
+              <FileDown size={13} /> Combine into one PDF
+            </button>
+            <button onClick={() => setPicked([])}
+              className="px-2.5 py-1.5 text-[12.5px] bg-white border border-black/20 rounded-lg hover:bg-[#f5f4f0]">
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
       {rows.length === 0 ? (
         <div className="bg-white border border-black/[0.12] rounded-xl text-center py-10 text-[#666]">
           <Lock size={32} className="mx-auto mb-2.5 opacity-30" />
@@ -258,7 +343,7 @@ create policy "Users own their quotes" on np_quotes for all using (auth.uid() = 
             <table className="w-full border-collapse text-[12.5px]">
               <thead>
                 <tr>
-                  {['Date','Client','Address','Job type','Calculated','Locked price','Status','Job',''].map((h, i) => (
+                  {['','Date','Client','Address','Job type','Calculated','Locked price','Status','Job',''].map((h, i) => (
                     <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
                   ))}
                 </tr>
@@ -266,6 +351,10 @@ create policy "Users own their quotes" on np_quotes for all using (auth.uid() = 
               <tbody>
                 {rows.map(x => (
                   <tr key={x.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                    <td className="px-2.5 py-[7px]">
+                      <input type="checkbox" checked={picked.includes(x.id)} title="Tick to combine with another quote"
+                        onChange={e => setPicked(p => e.target.checked ? [...p, x.id] : p.filter(id => id !== x.id))} />
+                    </td>
                     <td className="px-2.5 py-[7px] whitespace-nowrap">{fmtDate(x.created_at)}</td>
                     <td className="px-2.5 py-[7px] font-medium">{x.client || '—'}</td>
                     <td className="px-2.5 py-[7px] text-xs text-[#666] max-w-[180px] truncate">{x.address || ''}</td>

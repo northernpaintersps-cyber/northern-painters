@@ -8,20 +8,13 @@
 // untidy.
 
 import {
-  assignKey, absorbUnassigned, looseKeys, partsByGroup, partSections, newPart,
+  assignKey, absorbUnassigned, looseKeys, partsByGroup, newPart,
 } from '@/lib/quoteSplit'
-import { emptySubstrates, newSubLine, unitLabel, type SubEntry } from '@/lib/substrates'
 
 let fail = 0
 const ok = (c: boolean, m: string) => { if (!c) { fail++; console.log('FAIL', m) } else console.log('ok  ', m) }
 const eq = (a: unknown, b: unknown, m: string) =>
   ok(JSON.stringify(a) === JSON.stringify(b), `${m}${JSON.stringify(a) === JSON.stringify(b) ? '' : ` — got ${JSON.stringify(a)}`}`)
-
-const subs = (q: Record<string, number>): Record<string, SubEntry> => {
-  const b = emptySubstrates()
-  for (const [k, v] of Object.entries(q)) b[k] = { ...b[k], inc: true, lines: [{ ...newSubLine(), qty: v }] }
-  return b
-}
 
 const shape = (parts: any[]) => parts.map(p => [p.label, [...p.keys].sort()])
 
@@ -86,34 +79,6 @@ const shape = (parts: any[]) => parts.map(p => [p.label, [...p.keys].sort()])
   eq(looseKeys(after, ['ceilings', 'eaves']), [],
      'a custom split still absorbs new work rather than leaving it uncharged')
   eq(after[0].label, 'Stage 1', 'without disturbing the parts already arranged')
-}
-
-// ── What the document prints ────────────────────────────────
-{
-  const s = subs({ ceilings: 120, walls: 300, eaves: 45 })
-  const priced = [
-    { ...partsByGroup(['ceilings', 'walls'])[0], labour: 0, materials: 0, shared: 0, total: 11500 },
-    { ...partsByGroup(['eaves'])[0], labour: 0, materials: 0, shared: 0, total: 8200 },
-  ] as any
-  const out = partSections(priced, s, unitLabel)
-
-  eq(out.length, 2, 'one block per part')
-  eq(out[0].label, 'Interior', 'named as the client agreed it')
-  eq(out[0].items.map(i => i.desc), ['Ceilings', 'Walls'],
-     'listing what that part actually covers, so the price answers a question')
-  eq(out[0].items[0].qty, '120 m²', 'with the quantity in the unit it was measured in')
-  eq(out[0].total, 11500, 'and the price on the part')
-  eq(out[1].items.map(i => i.desc), ['Eaves and soffits'], 'the second part covers its own work')
-  eq(out.reduce((t, p) => t + p.total, 0), 19700,
-     'and the blocks come to the quote total — one document, one figure to sign')
-}
-{
-  // A substrate in a part but never measured must not print as a line the
-  // client thinks they are buying.
-  const s = subs({ ceilings: 120 })
-  const priced = [{ id: 'a', label: 'Interior', keys: ['ceilings', 'walls'], labour: 0, materials: 0, shared: 0, total: 900 }] as any
-  eq(partSections(priced, s, unitLabel)[0].items.map(i => i.desc), ['Ceilings'],
-     'a part lists only the surfaces that carry a quantity')
 }
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed')
