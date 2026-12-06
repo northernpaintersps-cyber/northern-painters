@@ -48,6 +48,25 @@ const tokens = (s: unknown): string[] =>
 /** How many days either side of an invoice count as "this job was running". */
 export const ACTIVE_DAYS = 14
 
+/**
+ * The statuses an invoice is allowed to be matched to.
+ *
+ * Paint is bought for work that is on. Searching ninety jobs for an address
+ * the invoice wrote as "Esmonde St" turns up houses painted three years ago
+ * that share a street, and a wrong job here is the error the whole review
+ * step exists to prevent — so the matcher is given the jobs that are running
+ * or about to be, and the rest are not candidates at all.
+ *
+ * This narrows what is SUGGESTED, never what can be CHOSEN: the picker still
+ * lists every job, because an invoice that turns up after a job is marked
+ * Finished has to be lodgeable against it.
+ */
+export const MATCHABLE_STATUSES = ['In Progress', 'Scheduled']
+
+/** The jobs the matcher is allowed to suggest. */
+export const matchableJobs = (jobs: Row[]): Row[] =>
+  jobs.filter(j => MATCHABLE_STATUSES.includes(String(j?.status ?? '').trim()))
+
 const dayOf = (s: unknown): number | null => {
   const t = Date.parse(`${String(s ?? '').slice(0, 10)}T00:00:00`)
   return Number.isFinite(t) ? Math.floor(t / 864e5) : null
@@ -232,7 +251,11 @@ export function intakeRow(
   /** Jobs worked around this invoice's date — see activeJobs. */
   active?: Set<string> | null,
 ): IntakeRow {
-  const suggestion = matchJob(jobs, extraction.job_address, extraction.supplier, active)
+  // Narrowed before matching rather than filtered after, so a finished job
+  // that scores higher than the live one cannot take the suggestion and
+  // leave the row looking like nothing matched.
+  const suggestion = matchJob(
+    matchableJobs(jobs), extraction.job_address, extraction.supplier, active)
   const ex = n(extraction.cost_ex_gst)
   const gst = n(extraction.gst)
   return {

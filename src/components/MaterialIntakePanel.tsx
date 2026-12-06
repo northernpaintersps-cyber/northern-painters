@@ -126,6 +126,8 @@ export default function MaterialIntakePanel({ jobs, materials, labour, apiKey, o
       <div className="text-[11px] text-[#666] mb-3">
         Several at once — PDFs or photos. Each one is read, matched to a job where the address
         says so, and checked against what is already on file. Nothing is saved until you approve it.
+        Matching looks only at jobs that are <b>In Progress</b> or <b>Scheduled</b>, so a street
+        painted three years ago cannot be suggested — you can still pick any job by hand.
       </div>
 
       {err && <div className="text-[12px] text-[#b3261e] mb-2">{err}</div>}
@@ -236,7 +238,8 @@ export default function MaterialIntakePanel({ jobs, materials, labour, apiKey, o
                         )}
                         {!r.job_id && !r.suggestion.jobId && r.invoiceAddress && (
                           <div className="mt-1 text-[11px] text-[#666]">
-                            Invoice address “{r.invoiceAddress}” matched no job.
+                            Invoice address “{r.invoiceAddress}” matched no In Progress or
+                            Scheduled job. If it belongs to a finished one, choose it below.
                           </div>
                         )}
                         {!r.job_id && !r.invoiceAddress && (

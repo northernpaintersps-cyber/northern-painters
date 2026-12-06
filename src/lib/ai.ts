@@ -1279,20 +1279,44 @@ export async function extractInvoice(apiKey: string, file: File): Promise<Invoic
     ],
   }]
 
+  let usage: CallUsage | undefined
   const raw = await callClaude(apiKey, messages, INVOICE_SYSTEM, {
     // Every other call in this file uses Sonnet; this one was falling through
     // to the Haiku default, which is why the scans were unreliable.
     model: 'claude-sonnet-4-6',
-    maxTokens: 4096,
+    /**
+     * Room for the whole invoice.
+     *
+     * 4096 was enough for a one-page till receipt and not for a trade
+     * account statement — a Dulux invoice with fifty line items runs past it,
+     * and a truncated tool call still arrives as a tool_use block with its
+     * arguments half-written. So the failure was not "too long", it was the
+     * delivery address missing, or the lines stopping two thirds of the way
+     * down, which reads as the scan simply not having found the job.
+     */
+    maxTokens: 16000,
     temperature: 0,
     tool: INVOICE_TOOL,
+    onUsage: u => { usage = u },
   })
 
   let parsed: any
   try {
     parsed = JSON.parse(raw)
   } catch {
-    throw new Error('AI returned unexpected format. Try again, or use a clearer photo.')
+    // Said plainly, because "unexpected format" sent you looking for a
+    // better photo when the photo was never the problem.
+    throw new Error(usage?.stopReason === 'max_tokens'
+      ? 'The invoice was too long to read in one pass — it ran out of room part way through. '
+        + 'Split the PDF and lodge it in two halves.'
+      : 'AI returned unexpected format. Try again, or use a clearer photo.')
+  }
+  if (usage?.stopReason === 'max_tokens') {
+    // Parsed, but cut short: the fields that did arrive are real and the rest
+    // are missing, which is the case worth naming rather than showing a row
+    // that looks complete.
+    throw new Error('The invoice was read only part way — it ran out of room before the end. '
+      + 'Split the PDF and lodge it in two halves so nothing is left off.')
   }
 
   const num = (v: any) => (v == null || v === '' ? null : (Number(v) || 0))
