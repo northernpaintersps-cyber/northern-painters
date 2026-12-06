@@ -65,7 +65,11 @@ function argsOf(text: string, setter: string): string[] {
 
 // The object literal captureState returns, as field names. Shorthand
 // (`client,`) and explicit (`takeoff: …`) both appear in it.
+// Keys only. In `partSettings: livePartSettings` the value is an identifier
+// too, and reading it as a field asks restoreState for a setter that was
+// never meant to exist.
 const returned = code(capture).slice(code(capture).indexOf('return {') + 8)
+  .replace(/:\s*[A-Za-z_$][\w$.]*/g, ':')
 const fields = new Set<string>()
 for (const m of returned.matchAll(/(?:^|[\s,{])([a-zA-Z_$][\w$]*)\s*(?=[,:}\n])/g)) {
   fields.add(m[1])

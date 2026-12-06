@@ -48,6 +48,11 @@ import {
   type QuoteSection, type QuotePiece,
 } from '@/lib/quoteSections'
 import QuoteSectionTabs from '@/components/QuoteSectionTabs'
+import {
+  settingsFor, setPartField, clearPart, pruneParts, anyOverrides, partDiffText,
+  type PartSettingsMap, type SharedSettings,
+} from '@/lib/partSettings'
+import PartBlocks from '@/components/PartBlocks'
 import { Plus, Trash2, Loader2, Sparkles, Save, ClipboardList, Settings2, FileText, HardDrive, Image as ImageIcon, Ruler, Hammer, RefreshCw, FileDown, Lock, ArrowUp, ArrowDown, Check, CopyPlus, ListChecks, Download, Users, Info, AlertTriangle, X } from 'lucide-react'
 
 type Row = Record<string, any>
@@ -363,6 +368,13 @@ export default function QuotingTool() {
   const [scaleSplit, setScaleSplit] = useState(false)
   /** Consumables set against a group by hand. Empty means apportion as before. */
   const [consByPart, setConsByPart] = useState<Record<string, number>>({})
+  /**
+   * What each priced part decided for itself: its condition, its crew, its
+   * percentages. A part absent here is costed and described exactly as the
+   * quote is, so a split whose parts genuinely share a condition stays one
+   * field to change rather than one per part.
+   */
+  const [partSettings, setPartSettings] = useState<PartSettingsMap>({})
 
   // Settings → Overhead % was displayed on this page and passed to the AI, but
   // the field the price actually uses defaulted to 0, so the setting never
@@ -756,6 +768,46 @@ export default function QuotingTool() {
     ? scaleTo(split.parts, lockedPrice as number)
     : split.parts
 
+  // ── What each part decided for itself ───────────────────
+  //
+  // Read through settingsFor rather than from the state directly, so a part
+  // that has answered nothing is indistinguishable from the quote at every
+  // point that uses these — the override only exists where somebody made it.
+  const sharedSettings: SharedSettings = {
+    prep, ceilingHeight, access,
+    painters: painters.length, logisticsNotes,
+    waste, contingency, overheadPct, travelCost,
+  }
+  const partSet = (partId: string) => settingsFor(partSettings, partId, sharedSettings)
+  const setPart = (partId: string, field: keyof SharedSettings, value: unknown) =>
+    setPartSettings(m => setPartField(m, partId, field as any, value))
+  const resetPart = (partId: string) => setPartSettings(m => clearPart(m, partId))
+
+  /**
+   * Parts come and go as the split is regrouped, so settings keyed to an id
+   * nothing references would sit in the saved state unseen. Pruned on the way
+   * out rather than in an effect, which would fight the user's own edits.
+   */
+  const livePartSettings = useMemo(
+    () => pruneParts(partSettings, split.parts.map(p => p.id)),
+    [partSettings, split.parts])
+
+  /** Blocks for the steps below: the parts as priced, or nothing when undivided. */
+  const settingParts = splitting ? shownParts.map(p => ({ id: p.id, label: p.label })) : []
+  /** Every way a part differs, for the estimate prompt and the review panel. */
+  const partDiffs = settingParts
+    .map(p => partDiffText(partSettings, p.id, p.label, sharedSettings))
+    .filter(Boolean)
+  /**
+   * The site notes the model is given, with the parts' own conditions behind
+   * them. Without this the prompt still carries one prep and one access for
+   * the whole site, and the estimate prices the exterior off ladders because
+   * that is what the quote-level answer says.
+   */
+  const aiSiteNotes = partDiffs.length
+    ? [siteNotes, 'PRICED PARTS, WHERE THEY DIFFER:', ...partDiffs].filter(Boolean).join('\n')
+    : siteNotes
+
   /**
    * Files chosen for the takeoff, from wherever.
    *
@@ -1060,7 +1112,7 @@ export default function QuotingTool() {
         ceilingHeight,
         substrates: substrateLines,
         painters: painters.length,
-        siteNotes,
+        siteNotes: aiSiteNotes,
         // The workflows you wrote, one per service in the quote. The main job
         // type uses the prep levels set on this quote; an extra service uses
         // its own defaults, since the levels on screen belong to the main one.
@@ -1190,7 +1242,7 @@ export default function QuotingTool() {
         tradePrices: (biz?.paint_products ?? []).slice(0, 20)
           .map((p: any) => `${p.product} ${p.size}: $${p.yours} trade, ${p.coverage}m2/L`).join('; '),
         benchmarks: benchmarkText,
-        siteNotes, logisticsNotes,
+        siteNotes: aiSiteNotes, logisticsNotes,
         finishesSchedule: finishScheduleText(
           finishSpecs,
           Object.fromEntries(Object.keys(finishSpecs).map(k => [k, coatOf(substrates, k)])),
@@ -1281,7 +1333,7 @@ export default function QuotingTool() {
       coats, processes, prepLevels, consPrep, consTotal, consByPart, consNotes, extraMats,
       painters, travelKm, equip, siteNotes, logisticsNotes, estimate, lockedPrice, rooms,
       finishSpecs, priceMode, unitRates, extraServices,
-      splitOn, splitBy, splitParts, scaleSplit,
+      splitOn, splitBy, splitParts, scaleSplit, partSettings: livePartSettings,
       // The scope panel is mostly evidence. Without this a reopened quote
       // shows a bare list of numbers with nothing behind them.
       takeoff: extractRes && {
@@ -1313,6 +1365,7 @@ export default function QuotingTool() {
     setSplitOn(!!d.splitOn)
     setSplitBy(d.splitBy === 'service' || d.splitBy === 'custom' ? d.splitBy : 'group')
     setSplitParts(Array.isArray(d.splitParts) ? d.splitParts : [])
+    setPartSettings(d.partSettings && typeof d.partSettings === 'object' ? d.partSettings : {})
     setScaleSplit(!!d.scaleSplit)
     setPriceMode(d.priceMode === 'quantity' ? 'quantity' : 'process')
     setExtraServices(Array.isArray(d.extraServices) ? d.extraServices : [])
@@ -1516,6 +1569,7 @@ export default function QuotingTool() {
     // Overhead back to the setting, not to zero: a new quote should start
     // with your standing overhead the same way waste and contingency do.
     setSplitOn(false); setSplitBy('group'); setSplitParts([]); setScaleSplit(false)
+    setPartSettings({})
     setConsByPart({})
     setAdjLab(0); setAdjMat(0); setWaste(5); setContingency(10)
     setOverheadPct(rates.overhead ?? 0)
@@ -2090,11 +2144,37 @@ export default function QuotingTool() {
 
           <Card>
             <div className={CT}>3. Condition and Complexity</div>
-            <div className="flex flex-col gap-2.5">
-              <Field label="Surface condition"><select value={prep} onChange={e => setPrep(e.target.value)} className={INP}>{PREP_OPTS.map(o => <option key={o}>{o}</option>)}</select></Field>
-              <Field label="Ceiling height"><select value={ceilingHeight} onChange={e => setCeilingHeight(e.target.value)} className={INP}>{HEIGHT_OPTS.map(o => <option key={o}>{o}</option>)}</select></Field>
-              <Field label="Access complexity"><select value={access} onChange={e => setAccess(e.target.value)} className={INP}>{ACCESS_OPTS.map(o => <option key={o}>{o}</option>)}</select></Field>
-            </div>
+            {/* The same three questions either way. Written once and called
+                twice rather than copied, so the options cannot drift apart
+                between the quote's answer and a part's. */}
+            {(() => {
+              const fields = (v: SharedSettings, set: (f: keyof SharedSettings, x: string) => void) => (
+                <div className="flex flex-col gap-2.5">
+                  <Field label="Surface condition"><select value={v.prep} onChange={e => set('prep', e.target.value)} className={INP}>{PREP_OPTS.map(o => <option key={o}>{o}</option>)}</select></Field>
+                  <Field label="Ceiling height"><select value={v.ceilingHeight} onChange={e => set('ceilingHeight', e.target.value)} className={INP}>{HEIGHT_OPTS.map(o => <option key={o}>{o}</option>)}</select></Field>
+                  <Field label="Access complexity"><select value={v.access} onChange={e => set('access', e.target.value)} className={INP}>{ACCESS_OPTS.map(o => <option key={o}>{o}</option>)}</select></Field>
+                </div>
+              )
+              if (!settingParts.length) {
+                return fields(sharedSettings, (f, x) => {
+                  if (f === 'prep') setPrep(x)
+                  else if (f === 'ceilingHeight') setCeilingHeight(x)
+                  else setAccess(x)
+                })
+              }
+              return (
+                <>
+                  <div className="text-[11px] text-[#666] mb-2">
+                    Answered per priced part. A part left alone follows the quote, so
+                    changing it in one place still reaches every part that agrees with it.
+                  </div>
+                  <PartBlocks parts={settingParts} settings={partSettings} onReset={resetPart}
+                    fields={['prep', 'ceilingHeight', 'access']}>
+                    {id => fields(partSet(id), (f, x) => setPart(id, f, x))}
+                  </PartBlocks>
+                </>
+              )
+            })()}
           </Card>
 
           <Card>
