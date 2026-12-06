@@ -2159,6 +2159,34 @@ export default function QuotingTool() {
                   travel in step 7 and the quote follows the parts instead. The client gets
                   one document with each part listed and priced on its own.
                 </div>
+
+                {/*
+                  Ticked, and nothing divided.
+                  
+                  Everything downstream is gated on there being two parts to
+                  divide between, so an interior-only job on the Interior /
+                  exterior preset resolves to one part and the whole feature
+                  silently does nothing — the box is on, steps 3 to 7 look
+                  exactly as they did, and there is no way to tell whether it
+                  is broken or simply has nothing to do. It has nothing to do,
+                  and now says so, with the two ways out rather than the fact
+                  alone.
+                */}
+                {split.parts.length < 2 && (
+                  <div className="mb-2 text-[11px] text-[#92400e] bg-[#fef3c7] border border-[#fcd34d] rounded-lg px-2.5 py-2">
+                    <b>Nothing to divide yet.</b>{' '}
+                    {Object.keys(totals).length === 0 ? (
+                      <>Nothing is measured, so there is no work to split. Tick the surfaces in
+                      step 2 and put their quantities in — the parts appear as you measure.</>
+                    ) : (
+                      <>Everything measured so far falls in one part
+                      {split.parts[0]?.label ? <> ({split.parts[0].label})</> : null}, so steps 3 to 7
+                      stay as one set. Either measure the work that belongs in the other part —
+                      exterior surfaces, on <b>Interior / exterior</b> — or switch to{' '}
+                      <b>My own parts</b> and add the parts you want to price apart.</>
+                    )}
+                  </div>
+                )}
                 <div className="flex items-center gap-1.5 mb-2 flex-wrap">
                   {([['group', 'Interior / exterior'], ['service', 'By service'], ['custom', 'My own parts']] as const)
                     .map(([b, label]) => (
