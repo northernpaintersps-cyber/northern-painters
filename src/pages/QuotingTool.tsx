@@ -1338,7 +1338,13 @@ export default function QuotingTool() {
     // A draft carries its own overhead, including a deliberate 0, so mark it
     // decided before the settings effect can seed over the top.
     overheadSet.current = true
-    setWaste(d.waste ?? 5); setContingency(d.contingency ?? 10); setOverheadPct(d.overheadPct ?? 0)
+    setWaste(d.waste ?? 5); setContingency(d.contingency ?? 10)
+    // `?? 0` would be wrong here: a build with no stored overhead is not a
+    // build whose overhead was decided to be nothing, it is one that has not
+    // been costed yet, and that is what a new section is. It gets the standing
+    // overhead, the same as a new quote does. A stored 0 is still kept, which
+    // is why this tests for the key rather than for a truthy number.
+    setOverheadPct(typeof d.overheadPct === 'number' ? d.overheadPct : (rates.overhead ?? 0))
     setBufDays(d.bufDays ?? 0); setBufHrs(d.bufHrs ?? 0); setTravelCost(d.travelCost ?? 0)
     setPaintRows(d.paintRows ?? [])
     setLaHpd(d.laHpd ?? rates.hpd); setLaPrep(d.laPrep ?? 0); setLaTop(d.laTop ?? 0)

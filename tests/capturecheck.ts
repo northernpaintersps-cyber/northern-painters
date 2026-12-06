@@ -41,6 +41,28 @@ ok(restore.length > 200, 'restoreState was found and is not empty')
 /** Comments stripped: prose inside them is not a field of anything. */
 const code = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '')
 
+/**
+ * Every argument a given setter is called with, by brace matching.
+ *
+ * Per call, not per line: restoreState packs several setters onto one line, so
+ * a line-wide search for `rates.` credits `setLaHpd(rates.hpd)` to the
+ * `setLaBufD(0)` sitting beside it.
+ */
+function argsOf(text: string, setter: string): string[] {
+  const out: string[] = []
+  let at = text.indexOf(setter + '(')
+  while (at >= 0) {
+    let depth = 0
+    const open = at + setter.length
+    for (let i = open; i < text.length; i++) {
+      if (text[i] === '(') depth++
+      else if (text[i] === ')') { depth--; if (!depth) { out.push(text.slice(open + 1, i)); break } }
+    }
+    at = text.indexOf(setter + '(', at + 1)
+  }
+  return out
+}
+
 // The object literal captureState returns, as field names. Shorthand
 // (`client,`) and explicit (`takeoff: …`) both appear in it.
 const returned = code(capture).slice(code(capture).indexOf('return {') + 8)
@@ -94,6 +116,28 @@ ok(conditional.length === 0,
      ? `these are restored only when the saved value passes a test, so a section `
        + `without one keeps the last section's: ${conditional.join(', ')}`
      : 'and every field lands somewhere each time, default included')
+
+// A default from the settings in one path and a literal in the other.
+//
+// clearAll starts a new quote; restoreState with nothing stored starts a new
+// section. Both are "a build nobody has costed yet", so they have to agree
+// about where its defaults come from. Overhead did not: a new quote took your
+// standing overhead from Settings and a new section took 0, so the exterior
+// was priced without overhead while the interior had it, and nothing on the
+// screen said so. Any field clearAll seeds from the rate card must fall back
+// to the rate card here too.
+const clear = code(body('function clearAll()'))
+const fromRates = (text: string, f: string) =>
+  argsOf(text, `set${f[0].toUpperCase()}${f.slice(1)}`).some(a => /\brates\./.test(a))
+
+const seeded = checked.filter(f => fromRates(clear, f))
+ok(seeded.length > 0, `clearAll seeds something from the rate card (${seeded.join(', ') || 'none'})`)
+const literal = seeded.filter(f => !fromRates(code(restore), f))
+ok(literal.length === 0,
+   literal.length
+     ? `a new quote takes these from your rate card but a new section takes a `
+       + `hardcoded default, so sections of one quote are priced differently: ${literal.join(', ')}`
+     : 'and a new section takes the same rate-card defaults a new quote does')
 
 // And the reverse, as a weaker check: something restored from nowhere is a
 // field that will always be its default, which is usually a rename.
