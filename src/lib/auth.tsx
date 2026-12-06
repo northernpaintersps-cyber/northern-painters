@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { recoveryFromUrl } from './authHelp'
+import { clearPin } from './pin'
 
 interface AuthCtx {
   session: Session | null
@@ -79,7 +80,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { error }
   }
 
-  const signOut = async () => { await supabase.auth.signOut() }
+  const signOut = async () => {
+    // The PIN unlocks a device that is signed in, so signing out deliberately
+    // ends it. Leaving it behind would mean a PIN sitting on the device for
+    // an account nobody is signed into — asked for at the next sign-in and
+    // belonging to nothing.
+    clearPin(session?.user?.id ?? '')
+    await supabase.auth.signOut()
+  }
 
   const sendMagicLink = async (email: string) => {
     const { error } = await supabase.auth.signInWithOtp({
