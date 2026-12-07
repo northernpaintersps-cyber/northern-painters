@@ -22,18 +22,20 @@ import {
   parseMilestones, type Milestone,
 } from './utils'
 import { billedExGST, billedIncGST, cashPartEx, cashPartTotal } from './cashSplit'
+import { invoiceForMilestone, milestoneStanding, type MilestoneStatus } from './scheduled'
 
 export type BillingBasis = 'fixed' | 'actuals'
 
 type Row = Record<string, any>
 
-export type MilestoneStatus = 'unbilled' | 'invoiced' | 'paid'
+export type { MilestoneStatus }
 
 export interface MilestoneView extends Milestone {
   index: number
   invoice: Row | null
   status: MilestoneStatus
-  /** The milestone is ticked received by hand but has no settled invoice. */
+  /** Ticked received by hand, but the invoice that answers for it is not
+   *  settled. The invoice wins; this says the two disagree. */
   mismatch: boolean
 }
 
@@ -303,14 +305,18 @@ export function computeJobBilling(input: {
     hasUndated: [...unbilledLabour, ...unbilledMaterials].some(r => !r.date),
   }
 
-  // A milestone's own `received` flag is ticked by hand on the Payments page,
-  // so the linked invoice is the source of truth and a disagreement is flagged
-  // rather than silently corrected.
+  // Where each milestone stands, by the one rule the Payments page and the
+  // dashboard also use: a linked invoice decides, an unlinked milestone goes
+  // by its hand tick. So a mismatch is only possible on an unlinked one — a
+  // linked milestone cannot contradict the invoice that answers for it.
   const milestones: MilestoneView[] = parseMilestones(paySchedule).map((m, index) => {
-    const invoice = invoices.find(i => i.extra?.milestone_index === index) ?? null
-    const status: MilestoneStatus = !invoice ? 'unbilled'
-      : calcOwed(invoice) <= 0 ? 'paid' : 'invoiced'
-    return { ...m, index, invoice, status, mismatch: !!m.received && status !== 'paid' }
+    const invoice = invoiceForMilestone(invoices, String(jobId ?? ''), index) ?? null
+    const standing = milestoneStanding(m, invoice)
+    return {
+      ...m, index, invoice, status: standing.status,
+      received: standing.received, receivedDate: standing.receivedDate,
+      mismatch: standing.linked && !!m.received && !standing.received,
+    }
   })
 
   return {
