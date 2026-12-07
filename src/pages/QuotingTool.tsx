@@ -450,6 +450,10 @@ export default function QuotingTool() {
       if (p.substrateEntries) setSubstrates(normaliseSubstrates(p.substrateEntries))
       else if (p.substrates) setSubstrates(normaliseSubstrates(p.substrates))
       if (p.siteNotes) setSiteNotes(p.siteNotes)
+      // Not inside the areas block below: a visit is photographed far more
+      // often than its rooms are measured, and nesting this there meant a
+      // visit with twenty photos and no areas handed the quote none of them.
+      if (p.visitId) loadVisitPhotos(p.visitId)
       if (Array.isArray(p.areas) && p.areas.length) {
         // Only infer wall area when the visit did not tick substrates itself
         if (!p.substrateEntries && !p.substrates) {
@@ -460,7 +464,6 @@ export default function QuotingTool() {
           setSiteNotes(p.areas.map((a: any) => `${a.area_name}: ${a.notes || ''}`)
             .filter((l: string) => l.trim().length > 2).join('\n'))
         }
-        if (p.visitId) loadVisitPhotos(p.visitId)
         setRooms(p.areas.filter((a: any) => a.length || a.height).map((a: any) => ({
           id: genId('rm'), name: a.area_name ?? '',
           // Older payloads carried only the area, so derive the width from it.
@@ -2851,11 +2854,20 @@ export default function QuotingTool() {
         </div>
 
         {/* RIGHT */}
-        <div>
+        {/* Stretched to the row rather than to its own content: the grid is
+            items-start, so this column ended where the scope panel ended, and
+            a sticky child can only travel as far as its parent goes. That is
+            why the rail scrolled away somewhere around step 3 — exactly where
+            it starts being wanted. */}
+        <div className="lg:self-stretch">
           {/* The site, kept in view. Sticky rather than inside the scope tab,
               because the question it answers is asked down at step 4. */}
+          {/* Capped to the screen and scrollable inside: a plan at full height
+              plus a thumbnail strip is taller than a laptop viewport, and a
+              pinned panel taller than the screen has a bottom nobody can
+              reach. */}
           {railItems.length > 0 && (
-            <div className="hidden lg:block sticky top-2 z-20 mb-3.5">
+            <div className="hidden lg:block sticky top-2 z-20 mb-3.5 max-h-[calc(100vh-1rem)] overflow-y-auto">
               <SiteMediaRail items={railItems} onAdd={addScopePhotos} storageKey="np_quote_media_rail" />
             </div>
           )}

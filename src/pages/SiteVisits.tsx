@@ -202,8 +202,12 @@ export default function SiteVisits() {
 
   async function save(state: SVState, complete: boolean) {
     const next: SVState = { ...state, status: complete ? 'Complete' : 'Draft' }
+    // Held rather than read back from `editing`, which is cleared below: the
+    // quote needs the id of the row actually written, and a new visit has
+    // none until this line invents one.
+    const visitId = editing?.id ?? genId('sv')
     await upsert.mutateAsync({
-      id: editing?.id ?? genId('sv'),
+      id: visitId,
       job_id: next.jobId || null,
       date: next.date || today(),
       photos: next.photos,
@@ -215,12 +219,18 @@ export default function SiteVisits() {
     })
     setEditing(null)
     if (complete && !next.jobId) {
-      if (confirm('Site visit complete. Build a quote from it now?')) buildQuote(next)
+      if (confirm('Site visit complete. Build a quote from it now?')) buildQuote(next, visitId)
     }
   }
 
   // V16 buildQuoteFromSiteVisit — areas and ticked substrates carry across
-  function buildQuote(d: SVState) {
+  /**
+   * The visit's id is passed in rather than read from `editing`, which is
+   * null everywhere but the editor. Built from the list, the quote arrived
+   * with visitId: null and therefore with none of the visit's photographs —
+   * the one thing you most want beside you while pricing it.
+   */
+  function buildQuote(d: SVState, visitId: string | null) {
     try {
       sessionStorage.setItem('np_prefill_quote', JSON.stringify({
         client: d.client, address: d.address, jobType: d.jobType,
@@ -250,7 +260,7 @@ export default function SiteVisits() {
         // The id, not the images. Photos in sessionStorage would blow the
         // quota, and the setItem below is wrapped in a bare catch — an
         // overflow would silently lose the whole prefill, client and all.
-        visitId: editing?.id ?? null,
+        visitId: visitId ?? editing?.id ?? null,
       }))
     } catch {}
     nav('/quotes/build')
@@ -348,7 +358,7 @@ export default function SiteVisits() {
                           className="ml-1 px-2 py-1 rounded-md bg-blue-600 text-white hover:bg-blue-700 align-middle inline-flex items-center gap-1 text-[11px]">
                           <Edit2 size={11} /> Open
                         </button>
-                        <button onClick={() => buildQuote(d)}
+                        <button onClick={() => buildQuote(d, v.id)}
                           className="ml-1 px-2 py-1 rounded-md bg-blue-600 text-white hover:bg-blue-700 align-middle inline-flex items-center gap-1 text-[11px]">
                           <Calculator size={11} /> Build Quote
                         </button>
