@@ -3,6 +3,7 @@ import { SV_CONDITIONS, SV_PHOTO_TAGS, SV_TAG_BG, SV_TAG_FG } from '@/lib/siteVi
 import { emptySubstrates, normaliseSubstrates, type SubEntry } from '@/lib/substrates'
 import SubstratePicker from '@/components/SubstratePicker'
 import JobPicker from '@/components/JobPicker'
+import DrivePickerButton from '@/components/DrivePickerButton'
 import { genId, today } from '@/lib/utils'
 import {
   ArrowLeft, Save, Check, Plus, Trash2, Mic, Camera, Upload, Copy,
@@ -555,6 +556,11 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
               </button>
               <input ref={driveRef} type="file" multiple className="hidden"
                 onChange={e => addPhotos(e, 'reference')} />
+              {/* Where Drive is set up, the Picker proper: searchable, and the
+                  same on a laptop as on the phone. */}
+              <DrivePickerButton className={BTN}
+                config={{ clientId: biz?.google_client_id, apiKey: biz?.google_api_key }}
+                onFiles={files => addPhotos({ target: { files, value: '' } } as any, 'reference')} />
               {/* One request for the lot: ten photos dictated on a walkthrough
                   should not be ten taps and ten calls. */}
               {sv.photos.some(p => (p.voice ?? '').trim()) && (
