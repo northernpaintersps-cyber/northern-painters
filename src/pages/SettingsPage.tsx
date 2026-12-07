@@ -11,7 +11,8 @@ import { BACKUP_TABLES, backupFile } from '@/lib/bankRecon'
 import { today } from '@/lib/utils'
 import CustomSubstrates from '@/components/CustomSubstrates'
 import { registerCustomSubstrates, cleanCustoms, type CustomSubstrate } from '@/lib/customSubstrates'
-import { Upload, Download, CheckCircle, AlertCircle, Loader2, ChevronDown, ChevronRight, Save, Plus, Trash2, Key, MapPin } from 'lucide-react'
+import { driveConfigured, forgetDriveToken } from '@/lib/googleDrive'
+import { Upload, Download, CheckCircle, AlertCircle, Loader2, ChevronDown, ChevronRight, Save, Plus, Trash2, Key, MapPin, HardDrive } from 'lucide-react'
 import PinSettings from '@/components/PinSettings'
 
 // ── Business settings hook ────────────────────────────────────
@@ -61,6 +62,11 @@ export interface BusinessSettings {
   rates: LabourRates
   paint_products: PaintProduct[]
   ai_api_key: string
+  /** Google Drive: the OAuth client id and the Picker's API key. Neither is
+   *  a secret — the client id is public by design and the key is restricted
+   *  to this site — but both are per-account, so they live with the settings. */
+  google_client_id: string
+  google_api_key: string
   /** Substrates you added yourself — see lib/customSubstrates. */
   custom_substrates?: CustomSubstrate[]
   /** Town the calendar's forecast is for, and the point it resolved to. */
@@ -119,6 +125,8 @@ const DEFAULT_SETTINGS: BusinessSettings = {
   rates: DEFAULT_RATES,
   paint_products: DEFAULT_PAINT_PRODUCTS,
   ai_api_key: '',
+  google_client_id: '',
+  google_api_key: '',
   weather_location: '',
   custom_substrates: [],
 }
@@ -466,6 +474,52 @@ export default function SettingsPage() {
           </button>
           <button onClick={handleSaveBiz} disabled={bizSaving} className="flex items-center gap-1.5 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-gray-900 font-semibold px-4 py-2 rounded-lg">
             {bizSaving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save
+          </button>
+        </div>
+      </section>
+
+      {/* ── Google Drive ─────────────────────────────────────── */}
+      <section className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <HardDrive size={16} className="text-blue-600" />
+          <div>
+            <h2 className="text-base font-semibold text-gray-900">Google Drive</h2>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Browse Drive from the quote builder and site visits. Both fields come from a Google
+              Cloud project on your own account — see docs/google-drive-setup.md for the steps.
+              Neither is a password: the client id is public by design, and the API key is
+              restricted to this site.
+            </p>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">OAuth client ID</label>
+            <input value={biz.google_client_id}
+              onChange={e => setBiz(p => ({ ...p, google_client_id: e.target.value }))}
+              placeholder="1234567890-abc123.apps.googleusercontent.com"
+              className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 placeholder-gray-500 font-mono" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">API key (Picker)</label>
+            <input value={biz.google_api_key}
+              onChange={e => setBiz(p => ({ ...p, google_api_key: e.target.value }))}
+              placeholder="AIza..."
+              className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 placeholder-gray-500 font-mono" />
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={handleSaveBiz} disabled={bizSaving} className="flex items-center gap-1.5 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-gray-900 font-semibold px-4 py-2 rounded-lg">
+            {bizSaving ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Save
+          </button>
+          <span className="text-xs text-gray-500">
+            {driveConfigured({ clientId: biz.google_client_id, apiKey: biz.google_api_key })
+              ? 'Drive buttons are showing in the quote builder and site visits.'
+              : 'Both fields are needed before the Drive buttons appear.'}
+          </span>
+          <button onClick={() => { forgetDriveToken(); alert('Signed out of Google Drive on this device.') }}
+            className="text-xs text-gray-500 hover:text-gray-900 underline">
+            Sign out of Drive
           </button>
         </div>
       </section>

@@ -34,6 +34,7 @@ import { shrinkToDataUrl } from '@/lib/image'
 import { uploadMedia, signPhotos, type StoredPhoto } from '@/lib/photoStore'
 import { kindOfFile, mediaProblem } from '@/lib/siteMedia'
 import SiteMediaRail from '@/components/SiteMediaRail'
+import DrivePickerButton from '@/components/DrivePickerButton'
 import {
   TIN_SIZES, TIN_LABEL, tinLitres, perLitrePrice, litresNeeded, litreCost,
   suggestTins, tinTotals, litresSpare,
@@ -2008,6 +2009,11 @@ export default function QuotingTool() {
                 <HardDrive size={13} /> From Drive / Files
               </button>
               <input ref={driveRef} type="file" multiple className="hidden" onChange={addDocFiles} />
+              {/* The real thing, where Drive is set up: a Drive browser rather
+                  than the system picker's one-level view of it. */}
+              <DrivePickerButton className={BTN}
+                config={{ clientId: biz?.google_client_id, apiKey: biz?.google_api_key }}
+                onFiles={files => addDocFiles({ target: { files, value: '' } } as any)} />
               {docs.length > 0 && (
                 <button onClick={runExtract} disabled={extracting} className={`${BTN_P} disabled:opacity-50`}>
                   {extracting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Extract quantities
