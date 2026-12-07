@@ -265,7 +265,13 @@ export default function JobDashboard() {
                   <TipCalc>Agreed price plus approved add-ons, ex GST.</TipCalc></>
               : <>What the logged work comes to at charge rates — not what it cost you.
                   <TipCalc>{billingBreakdown(b) || 'Billable labour and materials at cost plus markup, plus approved add-ons.'}</TipCalc></>} />
-          <Figure label="Invoiced" value={fmtCurrency(b.invoicedIncGST)} sub="inc GST" />
+          {/* Billed, both halves. A job part-invoiced and part-cash has been
+              billed for the whole of it, and showing only the invoiced side
+              reads as work still to bill. */}
+          <Figure label="Invoiced" value={fmtCurrency(b.invoicedIncGST)}
+            sub={b.cashPartExGST > 0
+              ? `incl. ${fmtCurrency(b.cashPartExGST)} cash`
+              : 'inc GST'} />
           <Figure label="Received" value={fmtCurrency(b.receivedIncGST)} tone={GOOD} sub="inc GST" />
           <Figure label="Owed now" value={fmtCurrency(b.owedIncGST)} tone={b.owedIncGST > 0 ? BAD : undefined} />
           <div className="mt-2">

@@ -21,6 +21,7 @@ import {
   matCost, isBillableMaterial,
   parseMilestones, type Milestone,
 } from './utils'
+import { billedExGST, billedIncGST, cashPartEx, cashPartTotal } from './cashSplit'
 
 export type BillingBasis = 'fixed' | 'actuals'
 
@@ -67,6 +68,8 @@ export interface JobBilling {
   invoicedExGST: number
   receivedIncGST: number
   cashReceivedIncGST: number
+  /** Of what has been billed, how much was taken in cash and is off the books. */
+  cashPartExGST: number
   owedIncGST: number
 
   leftToInvoiceIncGST: number
@@ -244,9 +247,16 @@ export function computeJobBilling(input: {
   const gstRate = jobGstRate(job)
   const billableToDateIncGST = Math.round(billableToDateExGST * (1 + gstRate) * 100) / 100
 
-  const invoicedIncGST = invoices.reduce((s, i) => s + invIncGST(i), 0)
-  const invoicedExGST = invoices.reduce((s, i) => s + invExGST(i), 0)
-  const receivedIncGST = invoices.reduce((s, i) => s + (i.received || 0), 0)
+  // Billed, not declared: an invoice split part cash has been billed for the
+  // whole of it, and the job is not waiting to bill the cash half. The taxable
+  // figure is invExGST and stays separate — see cashSplit.
+  const invoicedIncGST = invoices.reduce((s, i) => s + billedIncGST(i), 0)
+  const invoicedExGST = invoices.reduce((s, i) => s + billedExGST(i), 0)
+  // Cash is taken rather than invoiced, so it is in hand the moment it is
+  // recorded. Leaving it out would show a settled job as part paid forever.
+  const receivedIncGST = invoices.reduce((s, i) => s + (i.received || 0) + cashPartEx(i), 0)
+  /** Of what has been billed on this job, how much was taken in cash. */
+  const cashPartExGST = cashPartTotal(invoices)
   const cashReceivedIncGST = invoices.reduce((s, i) => s + (i.extra?.cash_received || 0), 0)
   const owedIncGST = invoices.reduce((s, i) => s + calcOwed(i), 0)
 
@@ -309,7 +319,7 @@ export function computeJobBilling(input: {
     contractExGST, variationsExGST,
     labourBillableExGST, materialsBillableExGST, materialsMarkupExGST,
     billableToDateExGST, billableToDateIncGST,
-    invoicedIncGST, invoicedExGST, receivedIncGST, cashReceivedIncGST, owedIncGST,
+    invoicedIncGST, invoicedExGST, receivedIncGST, cashReceivedIncGST, cashPartExGST, owedIncGST,
     leftToInvoiceIncGST, overBilledIncGST, invoicePct, paidPct,
     invoicedUpTo, unbilled,
     invoices, milestones, hasValue,
