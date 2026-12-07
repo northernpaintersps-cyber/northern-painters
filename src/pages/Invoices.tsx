@@ -30,7 +30,7 @@ import { invalidateTable } from '../lib/queryKeys'
 import { takeHandoff } from '@/lib/handoff'
 import { depositPct } from '@/lib/deposit'
 import { isOffBooksInvoice } from '@/lib/cashBooks'
-import { cashPartEx, billedExGST, billedIncGST, splitOf, hasCashPart } from '@/lib/cashSplit'
+import { cashPartEx, billedExGST, billedIncGST, applyCash, hasCashPart } from '@/lib/cashSplit'
 import { STRUCTURES, buildMS, scheduleRowFor, hasSchedule } from '@/lib/paySchedule'
 import { SyncedInput } from '@/components/ui/SyncedInput'
 
@@ -196,6 +196,8 @@ export default function Invoices() {
   const [invMode, setInvMode] = useState<'manual' | 'lines' | 'written'>('manual')
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [editLines, setEditLines] = useState<EditLine[]>([])
+  /** What is typed in the cash box, as typed. See the field for why. */
+  const [cashText, setCashText] = useState('')
   // Kept on the invoice itself, so reopening it re-prices the same way.
   const invMarkupPct = Number(form.extra?.markup_pct ?? DEFAULT_MARKUP_PCT) || 0
   const invHourlyRate = Number(form.extra?.hourly_rate ?? DEFAULT_HOURLY_RATE) || 0
@@ -343,8 +345,11 @@ export default function Invoices() {
   useEffect(() => {
     if (!modalOpen || selectedId || invMode !== 'lines') return
     const ex = selectedTotal(lines, picked)
-    if (Math.abs(ex - (Number(form.agreed_ex_gst) || 0)) < 0.005) return
-    setForm(f => ({ ...f, ...amountFields(ex, f.job_id) }))
+    // Against the billed figure, not the invoice alone: moving part of it to
+    // cash reduces agreed_ex_gst on purpose, and comparing with that would
+    // read the split as a stale total and put it straight back.
+    if (Math.abs(ex - billedExGST(form)) < 0.005) return
+    setForm(f => ({ ...f, ...amountFields(Math.max(0, ex - cashPartEx(f)), f.job_id) }))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modalOpen, selectedId, invMode, lines, picked])
 
@@ -453,6 +458,7 @@ export default function Invoices() {
     setInvMode(opts?.mode ?? 'manual')
     setPicked(new Set(opts?.pick ?? []))
     setEditLines(fromStored((prefill as any)?.extra?.line_items))
+    setCashText(String(cashPartEx(prefill) || ''))
     setNumberTouched(false)
     setModalOpen(true)
   }
@@ -467,6 +473,9 @@ export default function Invoices() {
     // was written by hand, and reopens in the editor rather than as a total.
     setInvMode(ids.length ? 'lines' : written.length ? 'written' : 'manual')
     setPicked(new Set(ids))
+    // The box shows what was saved, so reopening a split invoice does not
+    // read as having lost its cash half.
+    setCashText(String(cashPartEx(inv) || ''))
     setNumberTouched(true)   // an existing number is never rewritten
     setModalOpen(true)
   }
@@ -1239,20 +1248,25 @@ export default function Invoices() {
                 : { borderColor: 'rgba(0,0,0,.12)' }}>
               <div className="flex items-end gap-2 flex-wrap">
                 <div className="flex-1 min-w-[140px]">
+                  {/* Its own string state while being typed. Rendering the
+                      parsed number back into the box fights the typing: "0."
+                      and a half-typed "3" both parse to something that is not
+                      what is on screen, and the caret jumps. */}
                   <Input label="Of this, in cash — ex GST ($)" type="number" min={0}
-                    value={form.extra?.cash_part_ex || ''}
+                    value={cashText}
                     onChange={e => {
+                      const raw = e.target.value
+                      setCashText(raw)
                       // The total being billed stays put: cash comes out of
                       // the invoice rather than being added on top of it.
-                      const total = (Number(form.agreed_ex_gst) || 0) + cashPartEx(form)
-                      const split = splitOf(total, parseFloat(e.target.value) || 0)
-                      setForm(prev => ({
-                        ...prev,
-                        ...amountFields(split.invoiceEx, prev.job_id),
-                        extra: split.cashEx > 0
-                          ? { ...(prev.extra ?? {}), cash_part_ex: split.cashEx }
-                          : (() => { const x = { ...(prev.extra ?? {}) }; delete x.cash_part_ex; return x })(),
-                      }))
+                      setForm(prev => {
+                        const split = applyCash(
+                          Number(prev.agreed_ex_gst) || 0, cashPartEx(prev), parseFloat(raw) || 0)
+                        const extra = { ...(prev.extra ?? {}) }
+                        if (split.cashEx > 0) extra.cash_part_ex = split.cashEx
+                        else delete extra.cash_part_ex
+                        return { ...prev, ...amountFields(split.invoiceEx, prev.job_id), extra }
+                      })
                     }} />
                 </div>
                 <div className="text-[11px] text-[#666] pb-2">
@@ -1295,6 +1309,7 @@ export default function Invoices() {
                   // back into the amount, so the figure is whole again.
                   if (e.target.checked && cashPartEx(form) > 0) {
                     const total = (Number(form.agreed_ex_gst) || 0) + cashPartEx(form)
+                    setCashText('')
                     setForm(prev => {
                       const extra = { ...(prev.extra ?? {}) }
                       delete extra.cash_part_ex

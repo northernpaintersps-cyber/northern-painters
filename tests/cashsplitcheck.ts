@@ -17,6 +17,7 @@
 
 import {
   cashPartEx, hasCashPart, billedExGST, billedIncGST, splitOf, cashPartTotal,
+  applyCash,
 } from '@/lib/cashSplit'
 import { invExGST, invIncGST, calcOwed } from '@/lib/utils'
 import { splitBooks } from '@/lib/cashBooks'
@@ -71,6 +72,38 @@ const plain = {
   // rather than changing what the job was billed.
   const a = splitOf(8000, 2000), b = splitOf(a.invoiceEx + a.cashEx, 3500)
   eq(b.invoiceEx + b.cashEx, 8000, 'changing the cash part leaves the total billed where it was')
+}
+
+// ── Typing into the cash box ────────────────────────────────
+{
+  // The bug this replaced: splitOf caps the cash at the total, so on an
+  // invoice with no amount yet every keystroke capped to nothing and the
+  // field looked like it refused digits.
+  eq(splitOf(0, 3000).cashEx, 0, 'splitOf caps cash at the total it is splitting')
+  eq(applyCash(0, 0, 3000), { invoiceEx: 0, cashEx: 3000 },
+     'but typing into an empty invoice records the cash — the amount simply has none to give')
+
+  eq(applyCash(8000, 0, 3000), { invoiceEx: 5000, cashEx: 3000 },
+     'on an amount already typed, the cash comes out of the invoice')
+  eq(applyCash(5000, 3000, 2000), { invoiceEx: 6000, cashEx: 2000 },
+     'lowering the cash puts it back, leaving the eight thousand billed where it was')
+  eq(applyCash(5000, 3000, 0), { invoiceEx: 8000, cashEx: 0 },
+     'and clearing the box returns the whole amount to the invoice')
+
+  // Typing "3000" one digit at a time, as it actually happens.
+  let inv = 8000, cash = 0
+  for (const typed of [3, 30, 300, 3000]) {
+    const step = applyCash(inv, cash, typed)
+    inv = step.invoiceEx; cash = step.cashEx
+    eq(inv + cash, 8000, `after typing ${typed} the total billed is still 8000`)
+  }
+  eq(cash, 3000, 'and the cash is what was typed, not what survived a cap')
+
+  eq(applyCash(8000, 0, 9000), { invoiceEx: 0, cashEx: 9000 },
+     'more cash than there is to bill empties the invoice and raises what was billed, '
+     + 'rather than silently discarding the digits')
+  eq(applyCash(8000, 0, -5), { invoiceEx: 8000, cashEx: 0 }, 'a negative is none')
+  eq(applyCash(8000, 0, NaN), { invoiceEx: 8000, cashEx: 0 }, 'and so is a half-typed nothing')
 }
 
 // ── What the return sees ────────────────────────────────────
