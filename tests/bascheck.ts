@@ -249,11 +249,17 @@ eq(expIncGST({ amount_ex_gst: 45, gst: 0 }), 45, 'expIncGST of a GST-free purcha
 
 // ── Income the basis cannot place is named, not dropped ─────
 //
-// 13 invoices worth $59,081.59 fell into this in FY2025-26: unpaid, or paid
-// with no date recorded. On a cash basis they belong to no period at all, so
-// a P&L that just omits them understates income by that much and says
-// nothing. The figure is reported separately instead, the same rule the
-// off-books cash lines already follow.
+// 13 invoices worth $59,081.59 fell into this in FY2025-26, all of them
+// unpaid. On a cash basis they belong to no period at all, so a P&L that
+// just omits them understates income by that much and says nothing. The
+// figure is reported separately instead, the same rule the off-books cash
+// lines already follow.
+//
+// What lands here is an invoice that has not been paid, and nothing else.
+// The screens used to call it "invoices with no payment date", which reads
+// as a recording fault and cost somebody an afternoon hunting for dates to
+// correct that were never missing. The assertions below pin down both
+// halves of why that wording was wrong.
 {
   const invoices = [
     { date: '2026-07-05', date_paid: '2026-07-06', agreed_ex_gst: 1000, gst: 100 }, // placed
@@ -264,8 +270,18 @@ eq(expIncGST({ amount_ex_gst: 45, gst: 0 }), 45, 'expIncGST of a GST-free purcha
   const inQ1 = (d: unknown) => inQuarter(d, 2027, 1)
 
   const cash = unrecognisedIncome(invoices, 'cash', st, inQ1)
-  eq(cash.exGST, 6000, 'cash: the two invoices with no payment date are reported')
+  eq(cash.exGST, 6000, 'cash: the two invoices that have not been paid are reported')
   eq(cash.count, 2, 'and counted')
+
+  // The other half: an invoice marked Paid with no date recorded falls back
+  // to its invoice date, so it is counted and never lands here. This is why
+  // the figure can only ever mean "not yet paid".
+  const undated = [{ date: '2026-07-09', agreed_ex_gst: 3000, gst: 300 }]   // Paid, no date_paid
+  const r = unrecognisedIncome(undated, 'cash', st, inQ1)
+  eq(r.exGST, 0, 'a paid invoice with no payment date is placed by its invoice date, not lost')
+  eq(r.count, 0, 'so it is not among the invoices the report says it left out')
+  ok(recognisedDate(undated[0], 'cash', st) === '2026-07-09',
+     'and the invoice date is what it is recognised on')
 
   const accrual = unrecognisedIncome(invoices, 'accrual', st, inQ1)
   eq(accrual.exGST, 0, 'accrual: nothing is unplaceable, every invoice has a date')

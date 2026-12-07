@@ -85,8 +85,14 @@ export const recognisedDate = (
 
 /**
  * Income that belongs to this period by invoice date but is recognised in no
- * period at all on a cash basis — unpaid, or paid with no date recorded and
- * never marked Paid.
+ * period at all on a cash basis: an invoice that has not been paid.
+ *
+ * Only that. An invoice marked Paid with no date recorded falls back to its
+ * invoice date in recognisedDate and is counted, so it never reaches here.
+ * Anything shown to the user from this is therefore named after not being
+ * paid, never after a missing date — a figure called "no payment date" reads
+ * as a recording fault and invites a hunt for dates to correct that are not
+ * missing.
  *
  * On an accrual basis there is no such thing, so this is zero. On a cash
  * basis it is money that does not appear in any year, and it has to be named:
