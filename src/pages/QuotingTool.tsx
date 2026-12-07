@@ -34,6 +34,10 @@ import { shrinkToDataUrl } from '@/lib/image'
 import { uploadMedia, signPhotos, type StoredPhoto } from '@/lib/photoStore'
 import { kindOfFile, mediaProblem } from '@/lib/siteMedia'
 import SiteMediaRail from '@/components/SiteMediaRail'
+import {
+  TIN_SIZES, TIN_LABEL, tinLitres, perLitrePrice, litresNeeded, litreCost,
+  suggestTins, tinTotals, litresSpare,
+} from '@/lib/paintMaths'
 import VisitInfoPanel from '@/components/VisitInfoPanel'
 import { visitSummary, type VisitSummary } from '@/lib/visitSummary'
 import { checkTakeoff, hasError, type Warning } from '@/lib/takeoffChecks'
@@ -58,7 +62,7 @@ import {
   type PartSettingsMap, type SharedSettings,
 } from '@/lib/partSettings'
 import PartBlocks from '@/components/PartBlocks'
-import { Plus, Trash2, Loader2, Sparkles, Save, ClipboardList, Settings2, FileText, HardDrive, Image as ImageIcon, Ruler, Hammer, RefreshCw, FileDown, Lock, ArrowUp, ArrowDown, Check, CopyPlus, ListChecks, Download, Users, Info, AlertTriangle, X } from 'lucide-react'
+import { Plus, Trash2, Loader2, Sparkles, Save, ClipboardList, Settings2, FileText, HardDrive, Image as ImageIcon, Ruler, Hammer, RefreshCw, FileDown, Lock, ArrowUp, ArrowDown, Check, CopyPlus, ListChecks, Download, Users, Info, AlertTriangle, X, RotateCcw } from 'lucide-react'
 
 type Row = Record<string, any>
 const INP = 'w-full px-2.5 py-2 text-[13px] bg-white border border-black/20 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500'
@@ -107,27 +111,11 @@ type Equip = { id: string; name: string; cost: number; part?: string }
 type ExtraMat = { id: string; name: string; cost: number; part?: string }
 type Painter = { id: string; name: string; role: string; rate: number }
 const PAINTER_ROLES = ['Standard', 'Lead', 'Subcontractor', 'Custom']
-// V16 TIN_SIZES — the tin sizes the paint adjuster prices against
-const TIN_SIZES = [1, 2, 4, 10, 15]
-const TIN_LABEL: Record<number, string> = { 1: '1 L', 2: '2 L', 4: '4 L', 10: '10 L', 15: '15 L drum' }
 type PaintRow = { id: string; product: string; litres: number; qty: Record<number, number>; price: Record<number, number> }
 
-/** V16 suggestTins() — greedy fill from the largest tin down, then round up. */
-function suggestTins(litres: number): Record<number, number> {
-  const qty: Record<number, number> = {}
-  TIN_SIZES.forEach(t => { qty[t] = 0 })
-  if (litres <= 0) return qty
-  let rem = litres
-  ;[...TIN_SIZES].reverse().forEach(t => {
-    const n = Math.floor(rem / t)
-    if (n > 0) { qty[t] = n; rem = Math.round((rem - n * t) * 100) / 100 }
-  })
-  if (rem > 0.05) {
-    const smallest = TIN_SIZES.find(t => t >= rem)
-    if (smallest) qty[smallest] = (qty[smallest] || 0) + 1
-  }
-  return qty
-}
+/** No tins chosen yet — the shopping is the estimator's to do. */
+const noTins = (): Record<number, number> =>
+  Object.fromEntries(TIN_SIZES.map(t => [t, 0]))
 // V16 phaseColors — one tint per workflow phase so the template reads as a sequence
 const WF_COLORS = ['#e8f5e9', '#e3f2fd', '#fff8e1', '#fce4ec', '#f3e5f5', '#e0f7fa',
   '#fff3e0', '#e8eaf6', '#f1f8e9', '#fbe9e7', '#e0f2f1', '#e8f5e9']
@@ -650,7 +638,7 @@ export default function QuotingTool() {
         // Top coats and undercoat are counted separately because they can be
         // applied differently — a sprayed undercoat under brushed top coats is
         // the normal new-build sequence — and spraying covers less per litre.
-        add(want, (m2 * c.topCoats) / coverageFor(coverage, c.app), coverage)
+        add(want, litresNeeded(m2, c.topCoats, coverage, c.app), coverage)
 
         // Undercoat is its own product. Adding its litres to the top coat's
         // bucket put a third of a new build's paint under the finish name, and
@@ -659,15 +647,20 @@ export default function QuotingTool() {
           const ucName = UNDERCOAT_PRODUCTS[c.uc] ?? 'Undercoat'
           const ucHit = matchProduct(ucName, lib)
           const ucCov = ucHit?.coverage ?? 12
-          add(ucName, (m2 * c.ucCoats) / coverageFor(ucCov, c.ucApp), ucCov)
+          add(ucName, litresNeeded(m2, c.ucCoats, ucCov, c.ucApp), ucCov)
         }
       }
     })
-    const rows = Object.values(products).map(p => {
-      const tinL = parseFloat(p.size) || 4
-      const tins = Math.ceil(p.litres / tinL)
-      return { ...p, tins, cost: tins * p.price }
-    })
+    // Priced by the litre, not by the tin. Rounding up to whole tins here
+    // decided the shopping before anybody had chosen a tin size — and did it
+    // in whatever size the library happened to list, so 13 L of a product
+    // recorded in 4 L tins was quoted as four of them rather than a 10 and a 4.
+    const rows = Object.values(products).map(p => ({
+      ...p,
+      tinL: tinLitres(p.size),
+      perLitre: perLitrePrice(p.price, p.size),
+      cost: litreCost(p.litres, p.price, p.size),
+    }))
     // A product's cost, including the part-tin it was rounded up to, split
     // across the substrates that called for it. Extra materials are not tied
     // to a surface, so they stay out and are carried pro-rata like any other
@@ -721,9 +714,7 @@ export default function QuotingTool() {
   const gst = subtotal * 0.1
 
   // ── V16 calcPaintTotal / calcLabourAdj / calcCostAdj ────────
-  const rowTins = (r: PaintRow) => TIN_SIZES.reduce(
-    (a, t) => ({ litres: a.litres + (r.qty[t] || 0) * t, cost: a.cost + (r.qty[t] || 0) * (r.price[t] || 0) }),
-    { litres: 0, cost: 0 })
+  const rowTins = (r: PaintRow) => tinTotals(r.qty, r.price)
   const paintTotal = paintRows.reduce((s, r) => s + rowTins(r).cost, 0)
 
   const laTotalDays = laPrep + laTop + laBufD
@@ -1500,7 +1491,10 @@ export default function QuotingTool() {
         totalHours, labourCost, days,
         consumables: consEffective,
         materialsBreakdown: materials.rows.length
-          ? materials.rows.map(r => `${r.product} (${r.size}): ${r.litres.toFixed(1)}L needed → ${r.tins} tin${r.tins !== 1 ? 's' : ''} = ${fmtCurrency(r.cost)}`).join('\n')
+          ? materials.rows.map(r =>
+              `${r.product} (${r.size}): ${r.litres.toFixed(1)}L needed at `
+              + `${fmtCurrency(r.perLitre)}/L = ${fmtCurrency(r.cost)} (tins not yet chosen)`)
+            .join('\n')
             + `\nTOTAL MATERIALS: ${fmtCurrency(materials.total)} ex GST`
           : 'No paint products found in library — estimate manually.',
         materialsTotal: materials.total,
@@ -1532,10 +1526,13 @@ export default function QuotingTool() {
   function newPaintRow(product: string, litres: number): PaintRow {
     const hit = (biz?.paint_products ?? []).find((p: any) =>
       (p.product ?? '').toLowerCase() === product.toLowerCase())
-    const perLitre = hit ? (hit.yours || 0) / (parseFloat(hit.size) || 4) : 0
+    const per = hit ? perLitrePrice(hit.yours, hit.size) : 0
     const price: Record<number, number> = {}
-    TIN_SIZES.forEach(t => { price[t] = perLitre ? Math.round(perLitre * t * 100) / 100 : 0 })
-    return { id: genId('pt'), product, litres, qty: suggestTins(litres), price }
+    TIN_SIZES.forEach(t => { price[t] = per ? Math.round(per * t * 100) / 100 : 0 })
+    // No tins. Filling them in from the litres is a decision about what to
+    // buy, made on the estimator's behalf, and it reached the quote as a
+    // materials figure nobody had agreed to.
+    return { id: genId('pt'), product, litres, qty: noTins(), price }
   }
 
   const patchPaint = (id: string, patch: Partial<PaintRow>) =>
@@ -3290,8 +3287,18 @@ export default function QuotingTool() {
                       </button>
                     </div>
                     <div className="text-[11px] text-[#666] mb-2.5">
-                      Enter litres needed per product. Choose tin sizes, set prices — materials cost recalculates live.
+                      Litres are worked out from the painted area, the coats and the product's coverage
+                      — spraying is allowed for. What to buy is yours: choose the tin sizes and how many.
                     </div>
+                    {/* Until tins are chosen the materials figure is the paint
+                        on the wall at the per-litre trade rate. Said plainly,
+                        because it is not what the shop will charge. */}
+                    {paintRows.length > 0 && paintTotal === 0 && (
+                      <div className="text-[11px] text-[#92400e] bg-[#fffbeb] border border-[#fbbf24] rounded-lg px-2.5 py-1.5 mb-2.5">
+                        No tins chosen yet, so materials are costed at {fmtCurrency(adjMat)} — the litres at the
+                        per-litre rate. Enter the tins you will actually buy and this becomes what they cost.
+                      </div>
+                    )}
                     {paintRows.map(r => {
                       const t = rowTins(r)
                       return (
@@ -3301,17 +3308,24 @@ export default function QuotingTool() {
                               onChange={e => patchPaint(r.id, { product: e.target.value })}
                               className="flex-1 min-w-[180px] px-2 py-1.5 text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
                             <div className="flex items-center gap-1">
+                              {/* Changing the litres no longer fills the tins
+                                  in: a correction to the volume is not an
+                                  instruction to buy differently. */}
                               <input type="number" min={0} step="0.5" value={r.litres || ''}
-                                onChange={e => {
-                                  const l = parseFloat(e.target.value) || 0
-                                  patchPaint(r.id, { litres: l, qty: suggestTins(l) })
-                                }}
+                                onChange={e => patchPaint(r.id, { litres: parseFloat(e.target.value) || 0 })}
                                 className="w-16 px-1.5 py-1.5 text-center text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
                               <span className="text-[11px] text-[#666]">L needed</span>
                             </div>
-                            <button onClick={() => patchPaint(r.id, { qty: suggestTins(r.litres) })} className={BTN} title="Auto-suggest tins">
+                            <button onClick={() => patchPaint(r.id, { qty: suggestTins(r.litres) })} className={BTN}
+                              title="Fill the tins in from the litres — biggest first. A starting point, not an answer.">
                               <Sparkles size={11} /> Suggest tins
                             </button>
+                            {t.tins > 0 && (
+                              <button onClick={() => patchPaint(r.id, { qty: noTins() })} className={BTN}
+                                title="Clear the tins on this row">
+                                <RotateCcw size={11} /> Clear
+                              </button>
+                            )}
                             <button onClick={() => setPaintRows(x => x.filter(y => y.id !== r.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
                           </div>
                           <div className="overflow-x-auto">
@@ -3337,7 +3351,20 @@ export default function QuotingTool() {
                                       </div>
                                     </td>
                                   ))}
-                                  <td className="px-2 py-1.5 text-right font-semibold whitespace-nowrap">{t.litres.toFixed(1)} L</td>
+                                  <td className="px-2 py-1.5 text-right font-semibold whitespace-nowrap">
+                                    {t.litres.toFixed(1)} L
+                                    {/* Over or short against what the surfaces
+                                        need, which is the thing the tins are
+                                        being chosen against. */}
+                                    {t.tins > 0 && r.litres > 0 && (
+                                      <div className={`text-[10px] font-normal ${
+                                        litresSpare(t.litres, r.litres) < 0 ? 'text-[#c0392b]' : 'text-[#666]'}`}>
+                                        {litresSpare(t.litres, r.litres) < 0
+                                          ? `${Math.abs(litresSpare(t.litres, r.litres))} L short`
+                                          : `${litresSpare(t.litres, r.litres)} L spare`}
+                                      </div>
+                                    )}
+                                  </td>
                                   <td className="px-2 py-1.5 text-right font-bold text-[#2563eb]">{fmtCurrency(t.cost)}</td>
                                 </tr>
                               </tbody>
@@ -3348,7 +3375,9 @@ export default function QuotingTool() {
                     })}
                     {paintRows.length > 0 && (
                       <div className="flex justify-between items-center mt-2.5 px-3 py-2.5 bg-[#f5f4f0] rounded-lg">
-                        <span className="text-xs text-[#666]">Total materials ex GST</span>
+                        <span className="text-xs text-[#666]">
+                          {paintTotal > 0 ? 'Total tins ex GST' : 'Total tins ex GST — none chosen'}
+                        </span>
                         <span className="font-bold text-base text-[#2563eb]">{fmtCurrency(paintTotal)}</span>
                       </div>
                     )}
