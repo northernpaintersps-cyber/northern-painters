@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { supabase, selectAll } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth'
-import { fmtCurrency, invExGST, isCashJob } from '@/lib/utils'
+import { fmtCurrency, isCashJob } from '@/lib/utils'
+import { billedExGST } from '@/lib/cashSplit'
 import { jobProfit, byJob } from '@/lib/jobBilling'
 import { useBusinessSettings } from '@/pages/SettingsPage'
 import { Loader2, X } from 'lucide-react'
@@ -63,7 +64,10 @@ export default function Profitability() {
         .reduce((s, v) => s + (v.amount_ex_gst || 0), 0)
       // invExGST falls back to deriving from total_inc_gst — summing agreed_ex_gst
       // alone counted imported invoices that never had it set as zero revenue.
-      const invoicedExGST = invoices.filter(i => i.job_id === j.id).reduce((s, i) => s + invExGST(i), 0)
+      // Billed, cash half included: a job part-invoiced and part-cash earned
+      // the lot, and costed against only the invoiced side every such job
+      // reads as a loss.
+      const invoicedExGST = invoices.filter(i => i.job_id === j.id).reduce((s, i) => s + billedExGST(i), 0)
       // What the job is worth on its own basis — the agreed price on a fixed
       // job, the logged work at charge rates on an hourly one. Invoiced is
       // kept as its own column: it answers what has been billed, which is a

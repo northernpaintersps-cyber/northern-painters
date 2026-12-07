@@ -30,6 +30,7 @@ import { invalidateTable } from '../lib/queryKeys'
 import { takeHandoff } from '@/lib/handoff'
 import { depositPct } from '@/lib/deposit'
 import { isOffBooksInvoice } from '@/lib/cashBooks'
+import { cashPartEx, billedExGST, billedIncGST, splitOf, hasCashPart } from '@/lib/cashSplit'
 import { STRUCTURES, buildMS, scheduleRowFor, hasSchedule } from '@/lib/paySchedule'
 import { SyncedInput } from '@/components/ui/SyncedInput'
 
@@ -1226,6 +1227,57 @@ export default function Invoices() {
             <label htmlFor="manual-paid" className="text-[13px] text-gray-600">Mark as paid (override)</label>
           </div>
 
+          {/* Part on the books, part in cash.
+              The invoice keeps its own three columns — those are what every
+              tax figure in the app reads — and the cash sits beside them as
+              an ex-GST figure with no GST, because there is no tax invoice
+              for it to appear on. The job counts both halves as billed. */}
+          {!form.extra?.off_books && (
+            <div className="col-span-2 rounded-lg border px-3 py-2"
+              style={cashPartEx(form) > 0
+                ? { borderColor: '#fbbf24', background: '#fffbeb' }
+                : { borderColor: 'rgba(0,0,0,.12)' }}>
+              <div className="flex items-end gap-2 flex-wrap">
+                <div className="flex-1 min-w-[140px]">
+                  <Input label="Of this, in cash — ex GST ($)" type="number" min={0}
+                    value={form.extra?.cash_part_ex || ''}
+                    onChange={e => {
+                      // The total being billed stays put: cash comes out of
+                      // the invoice rather than being added on top of it.
+                      const total = (Number(form.agreed_ex_gst) || 0) + cashPartEx(form)
+                      const split = splitOf(total, parseFloat(e.target.value) || 0)
+                      setForm(prev => ({
+                        ...prev,
+                        ...amountFields(split.invoiceEx, prev.job_id),
+                        extra: split.cashEx > 0
+                          ? { ...(prev.extra ?? {}), cash_part_ex: split.cashEx }
+                          : (() => { const x = { ...(prev.extra ?? {}) }; delete x.cash_part_ex; return x })(),
+                      }))
+                    }} />
+                </div>
+                <div className="text-[11px] text-[#666] pb-2">
+                  Billed on this job:{' '}
+                  <strong className="text-gray-900">{fmtCurrency(billedIncGST(form))}</strong>
+                </div>
+              </div>
+              {hasCashPart(form) ? (
+                <div className="text-[11px] text-[#92400e] mt-1 leading-snug">
+                  The client is invoiced {fmtCurrency(form.total_inc_gst || 0)} and that is all the
+                  invoice document shows. {fmtCurrency(cashPartEx(form))} is recorded as cash: no GST,
+                  off the BAS and out of taxable income, and counted as taken rather than owing.
+                  Raising the cash takes it out of the invoice, not off the job.
+                  The document prints as a single line for the invoiced amount, since itemised
+                  lines would add back to the whole and put the cash on a tax invoice.
+                </div>
+              ) : (
+                <div className="text-[11px] text-[#666] mt-1">
+                  Leave at nothing for an ordinary invoice. Enter a figure to bill part of this
+                  amount on the books and take the rest in cash.
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Declared cash: out of the BAS, out of taxable income, and still
               on the after-tax total, because the money arrived. Ticked by
               hand and never inferred from a payment — somebody paying $500
@@ -1237,7 +1289,21 @@ export default function Invoices() {
               : { borderColor: 'rgba(0,0,0,.12)' }}>
             <label className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" checked={!!form.extra?.off_books}
-                onChange={e => setExtra('off_books', e.target.checked ? true : '')}
+                onChange={e => {
+                  // The whole invoice being cash and part of it being cash are
+                  // two answers to one question. Ticking this puts the split
+                  // back into the amount, so the figure is whole again.
+                  if (e.target.checked && cashPartEx(form) > 0) {
+                    const total = (Number(form.agreed_ex_gst) || 0) + cashPartEx(form)
+                    setForm(prev => {
+                      const extra = { ...(prev.extra ?? {}) }
+                      delete extra.cash_part_ex
+                      return { ...prev, ...amountFields(total, prev.job_id), extra: { ...extra, off_books: true } }
+                    })
+                    return
+                  }
+                  setExtra('off_books', e.target.checked ? true : '')
+                }}
                 className="w-4 h-4 accent-green-600" />
               <span className="text-[13px] font-medium text-gray-900">Cash — off the books</span>
             </label>
@@ -1577,7 +1643,14 @@ function buildInvTable(inv: Invoice, collapsed: boolean) {
   const detail: InvoiceDetail = collapsed ? 'single' : (inv.extra?.pdf_detail ?? 'itemised')
 
   let lineItems: PdfLine[]
-  if (detail === 'single') {
+  // A split invoice prints as one line for the invoiced amount, whatever
+  // detail was chosen. The stored lines total the whole job including the
+  // cash half: itemised on a tax invoice, they would put the cash on the
+  // document and leave the lines disagreeing with the total.
+  if (cashPartEx(inv) > 0) {
+    const ex = Number(inv.agreed_ex_gst) || 0
+    lineItems = [{ qty: 1, description: inv.notes || 'Painting services', unit: 'lot', unitPrice: ex, amount: ex }]
+  } else if (detail === 'single') {
     const total = sum(rawItems)
     lineItems = [{ qty: 1, description: inv.notes || 'Painting services', unit: 'lot', unitPrice: total, amount: total }]
   } else if (detail === 'totals') {
