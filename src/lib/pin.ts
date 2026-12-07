@@ -182,6 +182,9 @@ export function lockNow(userId: string): void {
   try { sessionStorage.removeItem(UNLOCKED(userId)) } catch { /* already locked */ }
 }
 
+/** Is a PIN set on this device for this account? */
+export const hasPin = (userId: string): boolean => !!userId && !!loadPin(userId)
+
 /** Should the PIN screen be shown to this signed-in user? */
 export const shouldLock = (userId: string): boolean =>
   !!userId && !!loadPin(userId) && !isUnlocked(userId)
