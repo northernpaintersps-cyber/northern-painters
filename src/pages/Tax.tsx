@@ -345,11 +345,18 @@ export default function Tax() {
   const basRows: LineSpec[] = [
     ['SALES & INCOME', '', 'header'],
     ['G1 — Total sales (inc GST)', fmtCurrency(bas.salesIncGST), ''],
-    // On a cash basis an invoice with no payment date is in no quarter at
+    // On a cash basis an invoice that has not been paid is in no quarter at
     // all. G1 is a lodged field, so what it cannot place is stated beside it
     // rather than left to be noticed.
+    //
+    // It says "not yet paid", not "no payment date". An invoice marked Paid
+    // without a date falls back to its invoice date and is counted — see
+    // recognisedDate — so the only invoice that lands here is one that has
+    // not been paid. Naming it after a missing date read as a recording
+    // fault, and sent somebody hunting for dates to correct that were never
+    // missing.
     ...(bas.unrecognisedCount ? [[
-      `Not in G1 — ${bas.unrecognisedCount} invoice${bas.unrecognisedCount === 1 ? '' : 's'} with no payment date (ex GST)`,
+      `Not in G1 — ${bas.unrecognisedCount} invoice${bas.unrecognisedCount === 1 ? '' : 's'} not yet paid (ex GST)`,
       fmtCurrency(bas.unrecognised), 'warn',
     ] as LineSpec] : []),
     ['G2 — Export sales', '$0.00', ''],
@@ -397,7 +404,7 @@ export default function Tax() {
     ['DECLARED INCOME', '', 'header'],
     ['Revenue from painting services (ex GST)', fmtCurrency(books.income), ''],
     lostIncome.count
-      ? [`Not counted — ${lostIncome.count} invoice${lostIncome.count === 1 ? '' : 's'} with no payment date`,
+      ? [`Not counted — ${lostIncome.count} invoice${lostIncome.count === 1 ? '' : 's'} not yet paid`,
          fmtCurrency(lostIncome.exGST), 'warn'] as LineSpec
       : null,
     ['TOTAL INCOME', fmtCurrency(books.income), 'total-green'],
