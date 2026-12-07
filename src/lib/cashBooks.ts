@@ -178,8 +178,20 @@ export function splitBooks(input: PLInput): PLResult {
     // Either way it is not declared income and collects no GST — but the
     // money arrived, so it lands on the after-tax line.
     const amount = n(i.agreed_ex_gst)
-    if (offBooksInvoice(i, cashJobIds)) { offBooks.income += amount; cashIncomeRows++ }
-    else { books.income += amount; gstCollected += n(i.gst) }
+    // The cash half of a split invoice. Its three money columns are the
+    // invoice as the client receives it and are declared in full; the cash
+    // part sits beside them, so it is off the books by construction and
+    // belongs here whichever side the invoice itself falls on. Left out, it
+    // was money that had arrived and appeared in no figure at all.
+    const cashPart = Math.max(0, n(i?.extra?.cash_part_ex))
+    if (offBooksInvoice(i, cashJobIds)) {
+      offBooks.income += amount + cashPart
+      cashIncomeRows++
+    } else {
+      books.income += amount
+      gstCollected += n(i.gst)
+      if (cashPart > 0) { offBooks.income += cashPart; cashIncomeRows++ }
+    }
   }
 
   // A cost is off the books if it was paid in cash OR belongs to a cash job.
