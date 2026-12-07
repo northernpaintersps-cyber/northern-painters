@@ -12,6 +12,7 @@ import {
   isCashJob, jobTotal, gstLabel, localDate,
 } from '@/lib/utils'
 import { billingBasis } from '@/lib/jobBilling'
+import { invoiceForMilestone, milestoneStanding, type MilestoneStanding } from '@/lib/scheduled'
 import { Plus, Loader2, Trash2, Copy, Check, Banknote } from 'lucide-react'
 import { useBusinessSettings } from '@/pages/SettingsPage'
 import { STRUCTURES, buildMS, scheduleRowFor } from '@/lib/paySchedule'
@@ -84,6 +85,20 @@ export default function Payments() {
 
   const todayStr = new Date().toISOString().slice(0, 10)
 
+  /**
+   * Where each of a schedule's milestones stands.
+   *
+   * A milestone linked to an invoice is answered by that invoice, so marking
+   * the invoice paid settles the milestone here with no second tick. One that
+   * is not linked goes by its hand tick, which is the only record a cash job
+   * ever has. The rule lives in milestoneStanding so this page, the Due tile
+   * and a job's billing panel cannot drift apart.
+   */
+  const standingsOf = (s: Row): MilestoneStanding[] => {
+    const jobId = String(s?.id ?? '')
+    return msOf(s).map((m, i) => milestoneStanding(m, invoiceForMilestone(invoices, jobId, i)))
+  }
+
   const filtered = useMemo(() => {
     const s = q.toLowerCase()
     if (!s) return schedules
@@ -95,7 +110,8 @@ export default function Payments() {
   // actually been scheduled.
   const totals = filtered.reduce((acc, s) => {
     const ms = msOf(s)
-    const rec = ms.reduce((b, m) => b + (m.received ? m.amount : 0), 0)
+    const st = standingsOf(s)
+    const rec = ms.reduce((b, m, i) => b + (st[i]?.received ? m.amount : 0), 0)
     const sched = ms.reduce((b, m) => b + (m.amount || 0), 0)
     const job = jobs.find(j => j.id === s.id)
     const isFixed = billingBasis(job) === 'fixed'
@@ -107,7 +123,13 @@ export default function Payments() {
     acc.left += Math.max(0, target - rec)
     return acc
   }, { value: 0, received: 0, left: 0 })
-  const overdue = filtered.reduce((a, s) => a + msOf(s).filter(m => !m.received && m.dueDate && m.dueDate < todayStr).length, 0)
+  const overdue = filtered.reduce((a, s) => {
+    const st = standingsOf(s)
+    // Invoiced counts as chased, settled or not, so neither an invoice
+    // awaiting payment nor a paid one is overdue here.
+    return a + msOf(s).filter((m, i) =>
+      !st[i]?.received && !st[i]?.linked && m.dueDate && m.dueDate < todayStr).length
+  }, 0)
 
   const preview = useMemo(
     () => (typeof value === 'number' && value > 0 ? buildMS(value, struct, depPct, start, gstFree) : []),
@@ -126,12 +148,24 @@ export default function Payments() {
     setModal(false)
   }
 
+  /**
+   * Whether the whole schedule is settled, by the same rule as a single row:
+   * a linked milestone's invoice answers for it, an unlinked one goes by its
+   * tick. Written to the `paid` column so the stored flag agrees with what
+   * the card shows.
+   */
+  const allReceived = (s: Row, ms: Milestone[]) => {
+    const jobId = String(s?.id ?? '')
+    return ms.length > 0 && ms.every((m, i) =>
+      milestoneStanding(m, invoiceForMilestone(invoices, jobId, i)).received)
+  }
+
   /** Persist a changed milestone array. `paid` stays in step with the rows. */
   async function saveMs(s: Row, ms: Milestone[]) {
     await upsert.mutateAsync({
       ...s,
       notes: JSON.stringify(ms),
-      paid: ms.length > 0 && ms.every(m => m.received),
+      paid: allReceived(s, ms),
       period_start: ms[0]?.dueDate || s.period_start || null,
       period_end: ms[ms.length - 1]?.dueDate || s.period_end || null,
     })
@@ -196,14 +230,22 @@ export default function Payments() {
       ...ms[idx], received,
       receivedDate: received ? new Date().toLocaleDateString('en-AU') : '',
     }
-    await upsert.mutateAsync({ ...s, notes: JSON.stringify(ms), paid: ms.every(m => m.received) })
+    await upsert.mutateAsync({ ...s, notes: JSON.stringify(ms), paid: allReceived(s, ms) })
   }
 
   // V16 copyPayMsg()
   async function copyMsg(s: Row) {
     const ms = msOf(s)
-    const next = ms.find(m => !m.received)
-    if (!next) { alert('All received!'); return }
+    const st = standingsOf(s)
+    // The next payment to ask for. One already invoiced has been asked for,
+    // so a reminder about it belongs with the invoice, not here.
+    const next = ms.find((_, i) => !st[i]?.received && !st[i]?.linked)
+    if (!next) {
+      alert(ms.some((_, i) => st[i]?.linked && !st[i]?.received)
+        ? 'Nothing left to ask for — what is outstanding is on an invoice.'
+        : 'All received!')
+      return
+    }
     const msg = crewPaymentReminder(s, next, biz)
     try { await navigator.clipboard.writeText(msg); alert('Copied!') }
     catch { prompt('Copy:', msg) }
@@ -249,7 +291,8 @@ export default function Payments() {
         </div>
       ) : filtered.map(s => {
         const ms = msOf(s)
-        const received = ms.reduce((a, m) => a + (m.received ? m.amount : 0), 0)
+        const st = standingsOf(s)
+        const received = ms.reduce((a, m, i) => a + (st[i]?.received ? m.amount : 0), 0)
         const scheduled = ms.reduce((a, m) => a + (m.amount || 0), 0)
         const job = jobs.find(j => j.id === s.id)
         // A fixed quote has to add up to the contract; an estimate is open-ended,
@@ -263,7 +306,7 @@ export default function Payments() {
         const target = isFixed ? contractIncGST : scheduled
         const leftToPay = Math.max(0, target - received)
         const pct = target ? Math.round((received / target) * 100) : 0
-        const allDone = ms.length > 0 && ms.every(m => m.received)
+        const allDone = ms.length > 0 && st.every(x => x.received)
         const unallocated = contractIncGST - scheduled
         return (
           <div key={s.id} className="bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5">
@@ -337,7 +380,8 @@ export default function Payments() {
               </thead>
               <tbody>
                 {ms.map((m, mi) => {
-                  const od = !m.received && !!m.dueDate && m.dueDate < todayStr
+                  const stand = st[mi]
+                  const od = !stand.received && !stand.linked && !!m.dueDate && m.dueDate < todayStr
                   return (
                     <tr key={mi} style={od ? { background: '#fff5f5' } : undefined}>
                       <td className="px-2 py-1.5 border-b border-black/[0.06]">
@@ -359,14 +403,29 @@ export default function Payments() {
                           className={`${INL} w-32`} />
                       </td>
                       <td className="px-2 py-1.5 border-b border-black/[0.06]">
-                        {m.received
-                          ? <span className={`${BADGE} bg-[#dcfce7] text-[#166534]`}>Received {m.receivedDate}</span>
-                          : od
-                            ? <span className={`${BADGE} bg-[#fee2e2] text-[#991b1b]`}>Overdue</span>
-                            : <span className={`${BADGE} bg-[#fef3c7] text-[#92400e]`}>Pending</span>}
+                        {stand.received
+                          ? <span className={`${BADGE} bg-[#dcfce7] text-[#166534]`}>
+                              Received{stand.receivedDate ? ` ${stand.receivedDate}` : ''}
+                              {stand.linked ? ' · invoiced' : ''}
+                            </span>
+                          : stand.linked
+                            ? <span className={`${BADGE} bg-[#e0f2fe] text-[#0369a1]`}>
+                                Invoiced {stand.invoice?.id ?? ''}
+                              </span>
+                            : od
+                              ? <span className={`${BADGE} bg-[#fee2e2] text-[#991b1b]`}>Overdue</span>
+                              : <span className={`${BADGE} bg-[#fef3c7] text-[#92400e]`}>Pending</span>}
                       </td>
                       <td className="px-2 py-1.5 border-b border-black/[0.06]">
-                        {!m.received ? (
+                        {/* A linked milestone is settled by marking its invoice
+                            paid, so there is no tick to offer here — one would
+                            only be a second place to record the same money,
+                            and the invoice would win anyway. */}
+                        {stand.linked ? (
+                          <span className="text-[11px] text-[#666]">
+                            on invoice {stand.invoice?.id ?? ''}
+                          </span>
+                        ) : !stand.received ? (
                           <button onClick={() => setReceived(s, mi, true)}
                             className="flex items-center gap-1 px-2 py-1 text-[11px] rounded-md bg-[#dcfce7] text-[#166534] border border-[#dcfce7] hover:brightness-95">
                             <Check size={11} /> Received

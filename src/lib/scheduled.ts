@@ -23,7 +23,7 @@
 //
 // Pure — no hooks, no Supabase.
 
-import { parseMilestones, isCashJob, type Milestone } from './utils'
+import { parseMilestones, isCashJob, invStatus, fmtDate, type Milestone } from './utils'
 
 type Row = Record<string, any>
 
@@ -86,11 +86,64 @@ const dayDiff = (from: string, to: string): number => {
  * it bills. `milestone_job_id` guards it, because index 1 of another job's
  * schedule is not this milestone.
  */
-const invoiceFor = (invoices: Row[], jobId: string, index: number): Row | undefined =>
+export const invoiceForMilestone = (
+  invoices: Row[], jobId: string, index: number,
+): Row | undefined =>
   invoices.find(i =>
     String(i?.job_id ?? '') === jobId &&
     Number(i?.extra?.milestone_index) === index &&
     (i?.extra?.milestone_job_id == null || String(i.extra.milestone_job_id) === jobId))
+
+/** Where a milestone stands once its invoice, if it has one, is taken into
+ *  account. See milestoneStanding. */
+export type MilestoneStatus = 'unbilled' | 'invoiced' | 'paid'
+
+export interface MilestoneStanding {
+  /** An invoice bills this milestone, so the invoice decides. */
+  linked: boolean
+  invoice: Row | null
+  status: MilestoneStatus
+  /** The money has arrived. */
+  received: boolean
+  /** When it arrived, for display. '' when it has not. */
+  receivedDate: string
+}
+
+/**
+ * Whether a milestone has been paid, and on whose word.
+ *
+ * A milestone can be settled two ways, and only one of them can be the
+ * answer for any given milestone:
+ *
+ *   · Linked to an invoice. The invoice is the record of the money, so it
+ *     decides: received once the invoice is paid, and on the date the invoice
+ *     was paid. The hand tick is ignored — it cannot contradict the invoice,
+ *     which is why nothing has to be ticked twice.
+ *   · Not linked. The hand tick on the Payments page is the only record
+ *     there is, which is the normal case on a cash job that is never
+ *     invoiced, and it stands.
+ *
+ * One function, so the Payments page, the dashboard's Due tile and a job's
+ * billing panel cannot disagree about whether a payment has landed.
+ */
+export function milestoneStanding(
+  m: Partial<Milestone> | null | undefined, invoice: Row | null | undefined,
+): MilestoneStanding {
+  if (!invoice) return {
+    linked: false, invoice: null, status: 'unbilled',
+    received: !!m?.received,
+    receivedDate: String(m?.receivedDate ?? ''),
+  }
+  const paid = invStatus(invoice) === 'Paid'
+  const when = invoice.date_paid || invoice.date || ''
+  return {
+    linked: true, invoice, status: paid ? 'paid' : 'invoiced',
+    received: paid,
+    // The invoice's own date where it has one; its hand-ticked date is a
+    // reasonable fallback for an invoice marked paid without a date.
+    receivedDate: paid ? (when ? fmtDate(when) : String(m?.receivedDate ?? '')) : '',
+  }
+}
 
 /**
  * Every milestone across every schedule, each with where it stands.
@@ -112,14 +165,16 @@ export function duePayments(
       const amount = n(m?.amount)
       if (amount <= 0) continue              // an unpriced milestone owes nothing yet
 
-      // A milestone ticked received is money that has arrived. It is not a
-      // payment to come and never was one here.
-      if (m?.received) continue
+      const standing = milestoneStanding(m, invoiceForMilestone(invoices, jobId, index))
 
-      // One that an invoice covers is kept, so the totals can say where it
-      // went, but it is not outstanding: the invoice counts it now.
-      const invoice = invoiceFor(invoices, jobId, index)
-      if (invoice) {
+      // Money that has arrived — ticked by hand, or billed on an invoice that
+      // has since been paid. It is not a payment to come and never was one
+      // here, and it is not invoiced-and-waiting either.
+      if (standing.received) continue
+
+      // One that an unsettled invoice covers is kept, so the totals can say
+      // where it went, but it is not outstanding: the invoice counts it now.
+      if (standing.linked) {
         out.push({
           jobId, status: 'invoiced', client: String(s.worker ?? job?.client ?? ''),
           label: String(m?.label ?? 'Payment'), amount,
