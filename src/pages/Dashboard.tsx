@@ -6,6 +6,7 @@ import { attentionList, overdueInvoices, needsFollowUp, type AttentionKind } fro
 import { supabase, selectAll } from '@/lib/supabase'
 import { fmtCurrency, calcOwed, invStatus, normaliseDate, genId, crewLabel, invExGST } from '@/lib/utils'
 import { billedExGST, cashPartEx } from '@/lib/cashSplit'
+import { periodMargin } from '@/lib/periodMargin'
 import InfoTip, { TipCalc } from '@/components/InfoTip'
 import { fyLabel, fyRange, currentFY, currentQuarter, quarterRange, quarterLabel } from '@/lib/fy'
 import { dueTotals } from '@/lib/scheduled'
@@ -201,17 +202,28 @@ export default function Dashboard() {
   // nothing to the revenue it is divided by. billedExGST is the same figure
   // the job's own profit and the Profitability page already use.
   const fyRevenue = fyPaidInvs.reduce((a, b) => a + billedExGST(b), 0) + fyVarRevenue
-  const fyInvoiced = invoices
-    .filter(i => (i.date || '') >= fyStart && (i.date || '') <= fyEnd)
-    .reduce((a, b) => a + billedExGST(b), 0)
-  const fyMatCost = materials.filter(m => (m.date || '') >= fyStart && (m.date || '') <= fyEnd)
-    .reduce((a, b) => a + (b.cost_ex_gst || 0), 0)
-  const fyLabCost = labour.filter(l => (l.date || '') >= fyStart && (l.date || '') <= fyEnd)
-    .reduce((a, b) => a + (b.cost || (b.hours || 0) * (b.rate || 0)), 0)
-  const fyExpCost = expenses.filter(e => (e.date || '') >= fyStart && (e.date || '') <= fyEnd)
-    .reduce((a, b) => a + (b.amount_ex_gst || 0), 0)
-  const fyTotalCost = fyMatCost + fyLabCost + fyExpCost
-  const fyMargin = fyRevenue > 0 ? Math.round(((fyRevenue - fyTotalCost) / fyRevenue) * 100) : 0
+  // Both sides of the year, each row placed by its own date. See
+  // periodMargin: the point of it is that revenue and costs are recognised
+  // on the same event, which is what makes the result a margin.
+  const period = useMemo(() => periodMargin({
+    invoices, materials, labour, expenses, from: fyStart, to: fyEnd,
+  }), [invoices, materials, labour, expenses, fyStart, fyEnd])
+  const fyTotalCost = period.costs
+  // The margin is measured against work BILLED this year, not money received.
+  //
+  // Costs are counted the day they are incurred, with no waiting for the
+  // client. Dividing them by received revenue alone compared this year's
+  // costs against a subset of this year's earnings, so an unpaid invoice
+  // read as a loss the size of the work that earned it: one job with
+  // $22,128 of cost logged against a $22,601 invoice the client had not got
+  // round to paying was enough to put the whole year's margin below zero,
+  // while every job card on the same screen showed 27% to 97%.
+  //
+  // So the two sides are now recognised the same way: billed, by invoice
+  // date and cash halves included, whether or not it has landed. Revenue
+  // received keeps its own figure above — that tile answers what arrived,
+  // which is a question about cash and not about margin.
+  const fyMargin = period.pct
 
   // The cash side of the year, which the Tax page deliberately will not show.
   // A cash cost claims no deduction and a cash job's income is not declared,
@@ -375,7 +387,7 @@ export default function Dashboard() {
           in cash, both halves count &mdash; the work earned the lot. Part-paid invoices are not counted
           at all until they settle.</TipCalc></>}
           value={fmtCurrency(fyRevenue)} valueColor="#16a34a"
-          sub={`Invoiced: ${fmtCurrency(fyInvoiced)}`}
+          sub={`Invoiced: ${fmtCurrency(period.billed)}`}
         />
         <Metric
           label={`Cash profit FY ${fyLabel(fy)}`} borderColor={cashSide.net >= 0 ? '#7c3aed' : '#dc2626'}
@@ -395,14 +407,17 @@ export default function Dashboard() {
         />
         <Metric
           label={`Gross margin FY ${fyLabel(fy)}`} borderColor={mgColor}
-          help={<>What is left of this year's received revenue after everything logged against the
-          business this year. Green at 40% and above, amber from 25%, red below.
-          <TipCalc>(Revenue received &minus; materials &minus; labour &minus; overheads) &divide;
-          revenue received, all dated in the financial year. It is a period margin, not a job margin: costs
-          logged this year on a job paid next year still land here, so it is rough until a year is
-          well under way. Per-job figures are on the Costs page.</TipCalc></>}
+          help={<>What is left of everything you have billed this year after everything logged
+          against the business this year. Green at 40% and above, amber from 25%, red below.
+          <TipCalc>(Billed &minus; materials &minus; labour &minus; overheads) &divide; billed, all
+          dated in the financial year. Billed is every invoice raised this year, cash halves
+          included, whether or not the client has paid &mdash; costs are counted the day they are
+          incurred, so measuring them against money received instead made an unpaid invoice read as
+          a loss the size of the work that earned it. It is still a period margin, not a job
+          margin: costs logged this year on work billed next year land here. Per-job figures are on
+          the Costs page.</TipCalc></>}
           value={`${fyMargin}%`} valueColor={mgColor}
-          sub="After mat. & labour costs"
+          sub={`On ${fmtCurrency(period.billed)} billed`}
         />
         <Metric
           label="Pipeline (quotes out)" borderColor="#7c3aed" onClick={() => nav('/quotes')}
