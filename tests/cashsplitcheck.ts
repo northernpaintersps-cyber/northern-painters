@@ -115,8 +115,14 @@ const plain = {
   })
   eq(r.books.income, 5000,
      'the declared income is the invoiced half ex GST — the cash is not in it')
-  eq(r.offBooks.income, 0,
-     'and it is not declared as off-books income either: an invoice on a live job is a live sale')
+  // This used to assert 0, on the reasoning that an invoice on a live job is
+  // a live sale. That is true of the invoiced half and not of the other one:
+  // the cash half is money that arrived and is not declared, which is the
+  // definition of off-books income. Asserting 0 left it in no figure at all,
+  // so the work's costs were counted while the money that paid for them was
+  // not.
+  eq(r.offBooks.income, 3000,
+     'the cash half is off-books income, because that is what it is')
   eq(r.gstCollected, 500, 'the BAS collects GST on the invoiced half and on nothing else')
 
   ok(billedIncGST(split) > r.books.income,
@@ -138,6 +144,62 @@ const plain = {
   eq(cashPartTotal([{ extra: { cash_part_ex: 'nonsense' } }]), 0, 'and junk in the column reads as none')
   eq(cashPartTotal([{ extra: { cash_part_ex: -200 } }]), 0,
      'a negative cash part cannot reduce what a job was billed')
+}
+
+// ── The cash half reaches the figures it should ─────────────
+// Two halves of one job, and both were wrong in the same direction: the cash
+// half appeared in no business figure, while every cost of the work it paid
+// for appeared in full. So a split job dragged the margin down and gave
+// nothing to the revenue the margin divides by.
+{
+  // $8,000 of work: $5,000 invoiced, $3,000 cash. $4,000 of cost against it.
+  const r = splitBooks({
+    invoices: [split],
+    materials: [{ job_id: 'NP-1', cost_ex_gst: 2500, gst: 250 }],
+    labour: [{ job_id: 'NP-1', cost: 1500 }],
+    expenses: [],
+    cashJobIds: new Set<string>(),
+    taxRate: 0.25,
+  })
+
+  eq(r.books.income, 5000, 'the declared side is the invoice, exactly as the client received it')
+  eq(r.gstCollected, 500, 'and the GST is the invoice’s own, untouched by the cash half')
+  eq(r.offBooks.income, 3000, 'the cash half lands on the cash line')
+  eq(r.tax, 250,
+     'the tax is assessed on the declared half less the deductible costs — 1,000 of taxable '
+     + 'profit, not the 4,000 the job actually made')
+  ok(r.books.income + r.offBooks.income === 8000,
+     'the two sides never overlap: every dollar is on exactly one of them')
+
+  // The business margin on the whole job, which is what the dashboard shows.
+  const billed = billedExGST(split)
+  eq(billed, 8000, 'the job was billed eight thousand')
+  eq(Math.round(((billed - 4000) / billed) * 100), 50,
+     'so the margin is 50% — reading the invoiced half alone it was 20%, and a job at a '
+     + 'perfectly good margin read like a bad one')
+}
+
+// An off-books invoice that also carries a cash part: both halves are cash,
+// and neither may be dropped or counted twice.
+{
+  const r = splitBooks({
+    invoices: [{ ...split, extra: { ...split.extra, off_books: true } }],
+    materials: [], labour: [], expenses: [],
+    cashJobIds: new Set<string>(), taxRate: 0.25,
+  })
+  eq(r.books.income, 0, 'an off-books invoice declares nothing')
+  eq(r.gstCollected, 0, 'and collects no GST')
+  eq(r.offBooks.income, 8000, 'both halves are cash, counted once each')
+}
+
+// A plain invoice is untouched by any of this.
+{
+  const r = splitBooks({
+    invoices: [plain], materials: [], labour: [], expenses: [],
+    cashJobIds: new Set<string>(), taxRate: 0.25,
+  })
+  eq([r.books.income, r.offBooks.income], [invExGST(plain), 0],
+     'an invoice with no cash part puts nothing on the cash line')
 }
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed')

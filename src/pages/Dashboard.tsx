@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
 import { attentionList, overdueInvoices, needsFollowUp, type AttentionKind } from '@/lib/attention'
 import { supabase, selectAll } from '@/lib/supabase'
-import { fmtCurrency, calcOwed, invStatus, normaliseDate, genId, crewLabel } from '@/lib/utils'
+import { fmtCurrency, calcOwed, invStatus, normaliseDate, genId, crewLabel, invExGST } from '@/lib/utils'
+import { billedExGST, cashPartEx } from '@/lib/cashSplit'
 import InfoTip, { TipCalc } from '@/components/InfoTip'
 import { fyLabel, fyRange, currentFY, currentQuarter, quarterRange, quarterLabel } from '@/lib/fy'
 import { dueTotals } from '@/lib/scheduled'
@@ -193,10 +194,16 @@ export default function Dashboard() {
   const fyVarRevenue = variations
     .filter(v => v.var_status === 'Approved' && fyPaidJobIds.has(v.job_id))
     .reduce((a, b) => a + (b.amount_ex_gst || 0), 0)
-  const fyRevenue = fyPaidInvs.reduce((a, b) => a + (b.agreed_ex_gst || 0), 0) + fyVarRevenue
+  // What the client was billed, cash half included. A job billed part on an
+  // invoice and part in cash earned the lot, and reading `agreed_ex_gst` alone
+  // counted only the invoiced side while every cost of the work still landed
+  // on the cost side — so each split job dragged the margin down and gave
+  // nothing to the revenue it is divided by. billedExGST is the same figure
+  // the job's own profit and the Profitability page already use.
+  const fyRevenue = fyPaidInvs.reduce((a, b) => a + billedExGST(b), 0) + fyVarRevenue
   const fyInvoiced = invoices
     .filter(i => (i.date || '') >= fyStart && (i.date || '') <= fyEnd)
-    .reduce((a, b) => a + (b.agreed_ex_gst || 0), 0)
+    .reduce((a, b) => a + billedExGST(b), 0)
   const fyMatCost = materials.filter(m => (m.date || '') >= fyStart && (m.date || '') <= fyEnd)
     .reduce((a, b) => a + (b.cost_ex_gst || 0), 0)
   const fyLabCost = labour.filter(l => (l.date || '') >= fyStart && (l.date || '') <= fyEnd)
@@ -225,8 +232,12 @@ export default function Dashboard() {
     expenses: expenses.filter(e => inFYRange(e.date)),
     cashJobIds, taxRate: 0,
   }).offBooks, [invoices, materials, labour, expenses, cashJobIds, fyStart, fyEnd])
+  // Invoices contributing to the cash figure: wholly off the books, or
+  // carrying a cash half. Both put money on that line, so both are counted
+  // in what the tile says it is based on.
   const cashRows = invoices.filter(i =>
-    inFYRange(i.date_paid || i.date) && offBooksInvoice(i, cashJobIds)).length
+    inFYRange(i.date_paid || i.date) &&
+    (offBooksInvoice(i, cashJobIds) || cashPartEx(i) > 0)).length
   const mgColor = fyMargin >= 40 ? '#16a34a' : fyMargin >= 25 ? '#d97706' : '#dc2626'
 
   const pipelineV = jobs.filter(j => j.quote_status === 'Sent').reduce((a, b) => a + (b.quote_ex_gst || 0), 0)
@@ -278,9 +289,9 @@ export default function Dashboard() {
     const mInvs = invoices.filter(inv => (inv.date || '').startsWith(mStr))
     chartData.push({
       label: d.toLocaleDateString('en-AU', { month: 'short', year: '2-digit' }),
-      invoiced: mInvs.reduce((s, inv) => s + (inv.agreed_ex_gst || 0), 0),
+      invoiced: mInvs.reduce((s, inv) => s + billedExGST(inv), 0),
       received: mInvs.filter(inv => invStatus(inv) === 'Paid')
-        .reduce((s, inv) => s + (inv.received || inv.agreed_ex_gst || 0), 0),
+        .reduce((s, inv) => s + (inv.received || invExGST(inv)) + cashPartEx(inv), 0),
     })
   }
 
@@ -360,7 +371,8 @@ export default function Dashboard() {
           you have billed in the same period — the gap between the two is work done and not yet
           paid for.
           <TipCalc>Fully paid invoices paid between 1 July {fy - 1} and 30 June {fy} by payment date (falling back to the invoice
-          date), ex GST, plus approved variations on those jobs. Part-paid invoices are not counted
+          date), ex GST, plus approved variations on those jobs. Where an invoice was billed part
+          in cash, both halves count &mdash; the work earned the lot. Part-paid invoices are not counted
           at all until they settle.</TipCalc></>}
           value={fmtCurrency(fyRevenue)} valueColor="#16a34a"
           sub={`Invoiced: ${fmtCurrency(fyInvoiced)}`}
@@ -371,7 +383,8 @@ export default function Dashboard() {
           declared and a cash cost claims no deduction and no GST credit, so none of it appears on
           the BAS or the P&amp;L. It is still real money, and this is where it is counted.
           <TipCalc>Cash income less cash costs for the financial year — materials, labour and
-          expenses paid in cash, and everything belonging to a job marked Cash. It is
+          expenses paid in cash, everything belonging to a job marked Cash, and the cash half of
+          any invoice billed part on the books. It is
           already clear of tax: no tax was assessed on it, so nothing comes off it.
           Based on {cashRows} cash invoice{cashRows !== 1 ? 's' : ''}.</TipCalc></>}
           value={cashSide.net !== 0 ? fmtCurrency(cashSide.net) : 'None'}
