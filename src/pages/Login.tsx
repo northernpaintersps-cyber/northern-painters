@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import { Navigate } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
 import { authMessage, sentMessage } from '@/lib/authHelp'
 
 export default function Login() {
-  const { signIn, sendMagicLink, sendReset } = useAuth()
+  const { signIn, sendMagicLink, sendReset, session, loading: authLoading } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -40,6 +41,13 @@ export default function Login() {
     if (error) setError(authMessage(error))
     else setSent(sentMessage(email, kind))
   }
+
+  // Signing in leaves the browser on /login, which has no session check of
+  // its own, so the form sat there having worked — and the app appeared to
+  // open only when it was closed and started again, because a fresh load
+  // begins at / and redirects. It matters most straight after a password
+  // reset, which is exactly when somebody is least sure it worked.
+  if (!authLoading && session) return <Navigate to="/dashboard" replace />
 
   return (
     <div className="min-h-screen bg-[#f5f4f0] flex items-center justify-center p-4">

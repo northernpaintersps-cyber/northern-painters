@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '@/lib/auth'
+import { hasPin } from '@/lib/pin'
 import { useRealtime } from '@/lib/useRealtime'
 import { useInstall } from '@/lib/useInstall'
 import { useBusinessSettings } from '@/pages/SettingsPage'
@@ -68,7 +69,7 @@ function useCustomSubstrates() {
 
 export default function Layout() {
   useCustomSubstrates()
-  const { signOut } = useAuth()
+  const { signOut, user } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
   const { canPrompt, install } = useInstall()
   useRealtime()
@@ -123,7 +124,17 @@ export default function Layout() {
           }>
           <Settings size={14} /> Settings
         </NavLink>
-        <button onClick={signOut} className="flex w-full items-center gap-2 px-4 py-[7px] text-[13px] border-l-2 border-transparent text-gray-500 hover:bg-[#f5f4f0] hover:text-gray-900 transition-colors">
+        {/* Signing out deletes this device's PIN — a PIN unlocks a session
+            that exists, so one left behind would belong to nobody. Said here
+            rather than discovered afterwards, when the app stops asking for a
+            PIN and there is no obvious reason why. */}
+        <button
+          onClick={() => {
+            if (!hasPin(user?.id ?? '')
+              || confirm('Signing out also removes the unlock PIN on this device. '
+                + 'You will set a new one next time. Sign out?')) signOut()
+          }}
+          className="flex w-full items-center gap-2 px-4 py-[7px] text-[13px] border-l-2 border-transparent text-gray-500 hover:bg-[#f5f4f0] hover:text-gray-900 transition-colors">
           <LogOut size={14} /> Sign out
         </button>
       </div>
