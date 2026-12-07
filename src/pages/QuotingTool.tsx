@@ -34,6 +34,8 @@ import { shrinkToDataUrl } from '@/lib/image'
 import { uploadMedia, signPhotos, type StoredPhoto } from '@/lib/photoStore'
 import { kindOfFile, mediaProblem } from '@/lib/siteMedia'
 import SiteMediaRail from '@/components/SiteMediaRail'
+import VisitInfoPanel from '@/components/VisitInfoPanel'
+import { visitSummary, type VisitSummary } from '@/lib/visitSummary'
 import { checkTakeoff, hasError, type Warning } from '@/lib/takeoffChecks'
 import { applyFinishRows, finishScheduleText } from '@/lib/finishes'
 import {
@@ -274,6 +276,10 @@ export default function QuotingTool() {
   /** Whether overheadPct has been decided — by the settings or by a draft. */
   const overheadSet = useRef(false)
   const [scopePhotos, setScopePhotos] = useState<ScopePhoto[]>([])
+  /** The visit this quote came from, to read beside the steps. */
+  const [visit, setVisit] = useState<VisitSummary | null>(null)
+  /** Kept so reopening the quote in a month still shows the visit. */
+  const [visitId, setVisitId] = useState('')
   const [photoLinks, setPhotoLinks] = useState<Record<string, string[]>>({})
   const [docFileNote, setDocFileNote] = useState('')
   const driveRef = useRef<HTMLInputElement>(null)
@@ -453,7 +459,7 @@ export default function QuotingTool() {
       // Not inside the areas block below: a visit is photographed far more
       // often than its rooms are measured, and nesting this there meant a
       // visit with twenty photos and no areas handed the quote none of them.
-      if (p.visitId) loadVisitPhotos(p.visitId)
+      if (p.visitId) { setVisitId(p.visitId); loadVisitPhotos(p.visitId) }
       if (Array.isArray(p.areas) && p.areas.length) {
         // Only infer wall area when the visit did not tick substrates itself
         if (!p.substrateEntries && !p.substrates) {
@@ -1078,12 +1084,16 @@ export default function QuotingTool() {
    * than carried through sessionStorage, which has neither the room nor a
    * failure mode better than losing the whole prefill in silence.
    */
-  async function loadVisitPhotos(visitId: string) {
+  async function loadVisitPhotos(visitId: string, withPhotos = true) {
     try {
       const { data } = await (supabase.from('np_site_visits') as any)
-        .select('photos').eq('id', visitId).maybeSingle()
+        .select('photos, notes, date').eq('id', visitId).maybeSingle()
+      // The record as well as the images. The rooms, their condition and what
+      // was dictated about each are the half of the visit that reached the
+      // quote only as one flattened paragraph.
+      if (data) setVisit(visitSummary(data))
       const stored: StoredPhoto[] = data?.photos ?? []
-      if (!stored.length) return
+      if (!stored.length || !withPhotos) return
       const urls = await signPhotos(stored)
       setScopePhotos(stored
         .filter(ph => urls[ph.id])
@@ -1605,6 +1615,9 @@ export default function QuotingTool() {
       },
       photoLinks: pruneLinks(photoLinks, scopeItems),
       // Paths, not links: a signed URL expires in hours, the path does not.
+      // The id, so a quote reopened in a month still shows the visit it was
+      // priced from rather than only the photographs that came out of it.
+      visitId,
       scopePhotos: scopePhotos.map(ph => ({
         id: ph.id, path: ph.path, tag: ph.tag, label: ph.label, source: ph.source,
         kind: ph.kind, mime: ph.mime,
@@ -1635,6 +1648,11 @@ export default function QuotingTool() {
     setExtractRes(d.takeoff ?? null)
     setPhotoLinks(d.photoLinks ?? {})
     restorePhotos(d.scopePhotos ?? [])
+    setVisitId(d.visitId ?? '')
+    setVisit(null)
+    // The record only: the photographs come back from what the quote saved,
+    // which may include ones added here and not at the visit.
+    if (d.visitId) loadVisitPhotos(d.visitId, false)
     setReview(null)
     setPrep(d.prep ?? PREP_OPTS[1]); setCeilingHeight(d.ceilingHeight ?? HEIGHT_OPTS[0]); setAccess(d.access ?? ACCESS_OPTS[0])
     setCoats(d.coats ?? '2'); setProcesses(d.processes ?? [])
@@ -2472,9 +2490,12 @@ export default function QuotingTool() {
 
           <Card>
             {/* No second column on a phone, so the site comes to the step. */}
-            {railItems.length > 0 && (
-              <div className="lg:hidden mb-2.5">
-                <SiteMediaRail items={railItems} storageKey="np_quote_media_step4" compact />
+            {(visit || railItems.length > 0) && (
+              <div className="lg:hidden mb-2.5 flex flex-col gap-2.5">
+                {visit && <VisitInfoPanel visit={visit} storageKey="np_quote_visit_step4" />}
+                {railItems.length > 0 && (
+                  <SiteMediaRail items={railItems} storageKey="np_quote_media_step4" compact />
+                )}
               </div>
             )}
             <div className="flex justify-between items-center mb-1 flex-wrap gap-2">
@@ -2846,11 +2867,6 @@ export default function QuotingTool() {
             )}
           </Card>
 
-          <button onClick={runQuote} disabled={genBusy}
-            className="w-full flex items-center justify-center gap-2 px-3 py-3 text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg disabled:opacity-50">
-            {genBusy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-            {genBusy ? 'Generating estimate…' : 'Generate Quote Estimate'}
-          </button>
         </div>
 
         {/* RIGHT */}
@@ -2860,767 +2876,788 @@ export default function QuotingTool() {
             why the rail scrolled away somewhere around step 3 — exactly where
             it starts being wanted. */}
         <div className="lg:self-stretch">
-          {/* The site, kept in view. Sticky rather than inside the scope tab,
-              because the question it answers is asked down at step 4. */}
-          {/* Capped to the screen and scrollable inside: a plan at full height
-              plus a thumbnail strip is taller than a laptop viewport, and a
+          {/* The site visit, beside the steps and following them down: the
+              areas as they were measured, their condition, and every note
+              dictated on site. It reached the builder as one flattened
+              paragraph in a textarea, which is not something you can price
+              from. Capped to the screen and scrolling inside itself, since a
               pinned panel taller than the screen has a bottom nobody can
               reach. */}
-          {railItems.length > 0 && (
-            <div className="hidden lg:block sticky top-2 z-20 mb-3.5 max-h-[calc(100vh-1rem)] overflow-y-auto">
-              <SiteMediaRail items={railItems} onAdd={addScopePhotos} storageKey="np_quote_media_rail" />
+          {(visit || railItems.length > 0) && (
+            <div className="hidden lg:flex flex-col gap-2.5 sticky top-2 z-20 mb-3.5 max-h-[calc(100vh-1rem)] overflow-y-auto">
+              {visit && <VisitInfoPanel visit={visit} storageKey="np_quote_visit_panel" />}
+              {railItems.length > 0 && (
+                <SiteMediaRail items={railItems} onAdd={addScopePhotos} storageKey="np_quote_media_rail" />
+              )}
             </div>
           )}
-          <div className="flex gap-1 p-1 mb-3.5 bg-[#f5f4f0] rounded-xl">
-            {([['scope', `Scope${scopeStat.items ? ` (${scopeStat.items})` : ''}`],
-               ['estimate', 'Estimate']] as const).map(([id, label]) => (
-              <button key={id} onClick={() => setRightTab(id)}
-                className={`flex-1 py-2 text-[13px] font-semibold rounded-lg transition-colors ${
-                  rightTab === id ? 'bg-white shadow-sm text-gray-900' : 'text-[#666]'}`}>
-                {label}
-                {id === 'scope' && scopeStat.errors > 0 && <span className="ml-1.5 text-[#c0392b]">●</span>}
-              </button>
-            ))}
-          </div>
+        </div>
+      </div>
 
-          {rightTab === 'scope' ? (
-            <div className="hidden lg:block">
-              <ScopePanel
-                items={scopeItems}
-                photos={scopePhotos}
-                sheetIndex={extractRes?.sheetIndex}
-                scopeNotes={extractRes?.scopeNotes}
-                onQty={(k, id, qty) => patchSubLine(k, id, { qty })}
-                onExclude={excludeSubstrate}
-                onDeleteLine={deleteSubLine}
-                onReveal={revealSubstrate}
-                onTogglePhoto={togglePhotoLink}
-                onAddPhotos={addScopePhotos}
-              />
+      {/* The seam between the two halves. Under both columns rather than at
+          the foot of the left one: it acts on everything above it, the site
+          included, and what it produces opens directly beneath it. */}
+      <button onClick={runQuote} disabled={genBusy}
+        className="w-full flex items-center justify-center gap-2 px-3 py-3 mt-3.5 text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg disabled:opacity-50">
+        {genBusy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+        {genBusy ? 'Generating estimate…' : 'Generate Quote Estimate'}
+      </button>
+
+      {/* Everything the quote turns into — the scope as read, the estimate,
+          the breakdown — runs the full width below both columns. It used to
+          share the right-hand column with the site, so the two halves of the
+          work were in one narrow strip and the evidence was pushed off the
+          screen by the output. */}
+      <div className="mt-1">
+            <div className="flex gap-1 p-1 mb-3.5 bg-[#f5f4f0] rounded-xl">
+              {([['scope', `Scope${scopeStat.items ? ` (${scopeStat.items})` : ''}`],
+                 ['estimate', 'Estimate']] as const).map(([id, label]) => (
+                <button key={id} onClick={() => setRightTab(id)}
+                  className={`flex-1 py-2 text-[13px] font-semibold rounded-lg transition-colors ${
+                    rightTab === id ? 'bg-white shadow-sm text-gray-900' : 'text-[#666]'}`}>
+                  {label}
+                  {id === 'scope' && scopeStat.errors > 0 && <span className="ml-1.5 text-[#c0392b]">●</span>}
+                </button>
+              ))}
             </div>
-          ) : (
-            <>
-            <Card className="min-h-[300px]">
-              <div className={CT}>Quote Estimate</div>
-              {genErr && <div className="text-xs text-[#c0392b] bg-[#fef2f2] rounded-lg px-3 py-2 mb-2.5">{genErr}</div>}
-              {estimate ? (
-                <div className="text-[13px] leading-relaxed" dangerouslySetInnerHTML={{ __html: renderEstimate(estimate) }} />
-              ) : !genErr && (
-                <div className="text-center py-10 text-[#666]">
-                  <Sparkles size={36} className="mx-auto mb-3 opacity-25" />
-                  Fill in the substrates and details, then click Generate
+
+            {rightTab === 'scope' ? (
+              <div className="hidden lg:block">
+                <ScopePanel
+                  items={scopeItems}
+                  photos={scopePhotos}
+                  sheetIndex={extractRes?.sheetIndex}
+                  scopeNotes={extractRes?.scopeNotes}
+                  onQty={(k, id, qty) => patchSubLine(k, id, { qty })}
+                  onExclude={excludeSubstrate}
+                  onDeleteLine={deleteSubLine}
+                  onReveal={revealSubstrate}
+                  onTogglePhoto={togglePhotoLink}
+                  onAddPhotos={addScopePhotos}
+                />
+              </div>
+            ) : (
+              <>
+              <Card className="min-h-[300px]">
+                <div className={CT}>Quote Estimate</div>
+                {genErr && <div className="text-xs text-[#c0392b] bg-[#fef2f2] rounded-lg px-3 py-2 mb-2.5">{genErr}</div>}
+                {estimate ? (
+                  <div className="text-[13px] leading-relaxed" dangerouslySetInnerHTML={{ __html: renderEstimate(estimate) }} />
+                ) : !genErr && (
+                  <div className="text-center py-10 text-[#666]">
+                    <Sparkles size={36} className="mx-auto mb-3 opacity-25" />
+                    Fill in the substrates and details, then click Generate
+                  </div>
+                )}
+              </Card>
+
+              {estimate && (
+                <>
+                  <Card>
+                    <div className={CT}>Cost Adjustments</div>
+                    <div className="text-xs text-[#666] mb-3">
+                      Base costs come from the estimate above. Adjustments apply live and set the quoted price.
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-3">
+                      {([
+                        ['Labour ex GST ($)', adjLab, setAdjLab, ''],
+                        ['Materials ex GST ($)', adjMat, setAdjMat, ''],
+                        ['Waste %', waste, setWaste, 'on materials'],
+                        ['Contingency %', contingency, setContingency, 'on labour'],
+                        ['Overhead %', overheadPct, setOverheadPct, 'on subtotal'],
+                        ['Buffer days', bufDays, setBufDays, ''],
+                        ['Buffer hours', bufHrs, setBufHrs, ''],
+                        ['Travel expenses ($)', travelCost, setTravelCost, 'ex GST'],
+                      ] as [string, number, (n: number) => void, string][]).map(([label, val, set, hint]) => (
+                        <div key={label}>
+                          <label className="block text-[10px] uppercase font-bold text-[#666] mb-1">
+                            {label} {hint && <span className="font-normal normal-case">({hint})</span>}
+                          </label>
+                          <input type="number" min={0} value={val || ''} placeholder="0"
+                            onChange={e => set(parseFloat(e.target.value) || 0)} className={INP} />
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* The four that reach each part's own arithmetic. Labour,
+                        materials and the buffers stay the quote's: they are the
+                        figures the parts are apportioned FROM, so setting them
+                        per part would be setting the same number twice. */}
+                    {settingParts.length > 0 && (
+                      <div className="mb-3">
+                        <div className="text-[11px] text-[#666] mb-2">
+                          Per part, where a part differs. An exterior on scaffold for three weeks
+                          carries more contingency than the inside of the same house. A part left
+                          alone follows the quote above — and once a part sets its own, the quoted
+                          total is the sum of the parts rather than the figure at the top.
+                        </div>
+                        <PartBlocks parts={settingParts} settings={partSettings} onReset={resetPart}
+                          fields={['waste', 'contingency', 'overheadPct', 'travelCost']}>
+                          {id => {
+                            const v = partSet(id)
+                            const own = partSettings[id] ?? {}
+                            return (
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                {([
+                                  ['Waste %', 'waste', v.waste, 'on materials'],
+                                  ['Contingency %', 'contingency', v.contingency, 'on labour'],
+                                  ['Overhead %', 'overheadPct', v.overheadPct, 'on subtotal'],
+                                  ['Travel $', 'travelCost', v.travelCost, 'ex GST'],
+                                ] as [string, keyof SharedSettings, number, string][]).map(([label, field, val, hint]) => (
+                                  <div key={field}>
+                                    <label className="block text-[10px] uppercase font-bold text-[#666] mb-1">
+                                      {label}
+                                      {(own as any)[field] === undefined && (
+                                        <span className="font-normal normal-case text-[#999]"> · quote's</span>
+                                      )}
+                                    </label>
+                                    {/* Empty means "as the quote says", which is why the
+                                        field is cleared rather than sent 0 — a 0 here is a
+                                        decision that this part carries none. */}
+                                    <input type="number" min={0}
+                                      value={(own as any)[field] === undefined ? '' : val}
+                                      placeholder={String(val)} title={hint}
+                                      onChange={e => setPart(id, field,
+                                        e.target.value === '' ? '' : (parseFloat(e.target.value) || 0))}
+                                      className={INP} />
+                                  </div>
+                                ))}
+                              </div>
+                            )
+                          }}
+                        </PartBlocks>
+                      </div>
+                    )}
+                    {/* ── Split into priced parts ── */}
+                    <div className="mb-3 border border-black/[0.12] rounded-lg overflow-hidden">
+                      <label className="flex items-center gap-2 px-3 py-2 bg-[#f5f4f0] cursor-pointer">
+                        <input type="checkbox" checked={splitOn}
+                          onChange={e => {
+                            setSplitOn(e.target.checked)
+                            // Seed from the preset on the way in, so the parts
+                            // are editable from the first click.
+                            if (e.target.checked && !splitParts.length) {
+                              setSplitParts(presetParts(splitBy, quotedKeys(substrates), jobType, extraServices))
+                            }
+                          }}
+                          className="w-4 h-4 accent-blue-600" />
+                        <span className="text-[11px] font-bold uppercase tracking-wide">
+                          Split into priced parts
+                        </span>
+                        <span className="text-[10px] font-normal normal-case text-[#666]">
+                          — separate prices for interior, exterior, the deck, on one quote
+                        </span>
+                      </label>
+
+                      {splitOn && (
+                        <div className="px-3 py-2.5">
+                          <div className="flex items-center gap-2 mb-2 flex-wrap">
+                            {(['group', 'service', 'custom'] as SplitBy[]).map(b => (
+                              <button key={b}
+                                onClick={() => {
+                                  setSplitBy(b)
+                                  if (b !== 'custom') {
+                                    setSplitParts(presetParts(b, quotedKeys(substrates), jobType, extraServices))
+                                  }
+                                }}
+                                className={`text-[11px] px-2.5 py-1 rounded-lg border ${splitBy === b
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-white border-black/[0.15] hover:bg-[#f5f4f0]'}`}>
+                                {b === 'group' ? 'By area' : b === 'service' ? 'By service' : 'My own'}
+                              </button>
+                            ))}
+                            <button onClick={() => setSplitParts(p => [...p, newPart()])}
+                              className="text-[11px] px-2 py-1 rounded-lg bg-white border border-black/[0.15] hover:bg-[#f5f4f0]">
+                              + Part
+                            </button>
+                            {/* Seeded from how they are currently apportioned, so
+                                turning this on changes nothing until you edit it. */}
+                            <button
+                              onClick={() => setConsByPart(consIndividual
+                                ? {}
+                                : Object.fromEntries(split.parts.map(x => {
+                                    const direct = split.labour + split.materials
+                                    const mine = x.labour + x.materials
+                                    const share = direct > 0 ? mine / direct : 1 / split.parts.length
+                                    return [x.id, Math.round(consTotal * share)]
+                                  })))}
+                              className="text-[11px] px-2 py-1 rounded-lg bg-white border border-black/[0.15] hover:bg-[#f5f4f0]">
+                              {consIndividual ? 'Share consumables again' : 'Consumables per part'}
+                            </button>
+                          </div>
+
+                          {shownParts.map((part, i) => (
+                            <div key={part.id} className="border border-black/[0.1] rounded-lg p-2 mb-1.5">
+                              <div className="flex items-center gap-2 mb-1">
+                                <input value={part.label}
+                                  onChange={e => setSplitParts(ps => ps.map(x =>
+                                    x.id === part.id ? { ...x, label: e.target.value } : x))}
+                                  className="flex-1 text-[12px] font-semibold px-1.5 py-0.5 border border-black/[0.12] rounded" />
+                                <span className="text-[13px] font-bold font-mono whitespace-nowrap"
+                                  title={`Labour ${fmtCurrency(part.labour)} · materials ${fmtCurrency(part.materials)} · overhead and travel ${fmtCurrency(part.shared)}`}>
+                                  {fmtCurrency(part.total)}
+                                </span>
+                                <button onClick={() => setSplitParts(ps => ps.filter(x => x.id !== part.id))}
+                                  title="Remove this part — its substrates go back to unassigned"
+                                  className="text-[#c0392b]"><X size={12} /></button>
+                              </div>
+                              <div className="flex items-center gap-2 flex-wrap mb-1">
+                                <span className="text-[10px] text-[#666] tabular-nums">
+                                  Labour {fmtCurrency(part.labour)} · materials {fmtCurrency(part.materials)}
+                                  {part.shared > 0 && <> · overhead and travel {fmtCurrency(part.shared)}</>}
+                                </span>
+                                <label className="flex items-center gap-1 ml-auto text-[10px] text-[#666]">
+                                  Consumables $
+                                  <input type="number" min={0} step="10"
+                                    value={consByPart[part.id] ?? ''}
+                                    placeholder={consIndividual ? '0' : 'shared'}
+                                    title="Masking a deck costs nothing like masking an interior. Set it here and this group carries its own."
+                                    onChange={e => {
+                                      const v = e.target.value
+                                      setConsByPart(c => {
+                                        const n = { ...c }
+                                        if (v === '') delete n[part.id]
+                                        else n[part.id] = parseFloat(v) || 0
+                                        return n
+                                      })
+                                    }}
+                                    className="w-16 px-1 py-0.5 border border-black/[0.15] rounded text-right tabular-nums" />
+                                </label>
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {part.keys.map(k => (
+                                  <button key={k}
+                                    title={i + 1 < split.parts.length ? 'Move to the next part' : 'Move to the first part'}
+                                    onClick={() => {
+                                      const to = split.parts[(i + 1) % split.parts.length]
+                                      setSplitParts(ps => ps.map(x =>
+                                        x.id === part.id ? { ...x, keys: x.keys.filter(y => y !== k) }
+                                          : x.id === to.id ? { ...x, keys: [...x.keys, k] } : x))
+                                    }}
+                                    className="text-[10px] px-1.5 py-0.5 rounded bg-[#eef5ff] text-[#1e40af] hover:bg-[#dbeafe]">
+                                    {SUB_BY_KEY[k]?.label ?? k}
+                                  </button>
+                                ))}
+                                {!part.keys.length && (
+                                  <span className="text-[10px] text-[#666]">
+                                    Nothing in this part, so it prices at nothing.
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+
+                          {/* Which part each step's labour belongs to.
+                              Only in process mode: in quantity mode the labour
+                              comes from the surfaces and there are no steps. */}
+                          {!byQty && processes.length > 0 && shownParts.length > 1 && (
+                            <div className="border border-black/[0.1] rounded-lg p-2 mb-1.5">
+                              <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                                <span className="text-[11px] font-semibold">Labour steps</span>
+                                <span className="text-[10px] text-[#666]">
+                                  Masking and set-up paint nothing, so they spread across every part
+                                  until you say whose they are.
+                                </span>
+                                {processes.some(x => x.service) && (
+                                  <button
+                                    title="Every step tagged with a service goes to the part of the same name"
+                                    onClick={() => setProcesses(ps => ps.map(x => {
+                                      const match = shownParts.find(pt =>
+                                        x.service && pt.label.toLowerCase().includes(x.service.toLowerCase()))
+                                      return match ? { ...x, part: match.id } : x
+                                    }))}
+                                    className="ml-auto text-[10px] px-2 py-0.5 rounded-lg bg-white border border-black/[0.15] hover:bg-[#f5f4f0]">
+                                    Assign by service
+                                  </button>
+                                )}
+                                {processes.some(x => x.part) && (
+                                  <button onClick={() => setProcesses(ps => ps.map(x => ({ ...x, part: undefined })))}
+                                    className="text-[10px] px-2 py-0.5 rounded-lg bg-white border border-black/[0.15] hover:bg-[#f5f4f0]">
+                                    Clear
+                                  </button>
+                                )}
+                              </div>
+                              {processes.filter(x => (x.hours || 0) > 0).map(x => {
+                                const auto = autoLandsOn(x, shownParts, quotedKeys(substrates))
+                                return (
+                                  <div key={x.id} className="flex items-center gap-2 py-0.5 text-[10.5px]">
+                                    <span className="flex-1 truncate" title={x.name}>{x.name}</span>
+                                    <span className="text-[#666] tabular-nums whitespace-nowrap">
+                                      {(x.hours || 0).toFixed(1)}h · {fmtCurrency(stepLabour(x, avgRate, painters.length))}
+                                    </span>
+                                    <select value={x.part ?? ''}
+                                      onChange={e => setProcesses(ps => ps.map(y =>
+                                        y.id === x.id ? { ...y, part: e.target.value || undefined } : y))}
+                                      className={`w-[140px] px-1 py-0.5 border rounded text-[10.5px] ${
+                                        x.part ? 'border-[#2563eb] text-[#1e40af]' : 'border-black/[0.15]'}`}>
+                                      <option value="">
+                                        {auto.spread ? 'Auto — spread' : `Auto — ${auto.part?.label ?? ''}`}
+                                      </option>
+                                      {shownParts.map(pt => <option key={pt.id} value={pt.id}>{pt.label}</option>)}
+                                    </select>
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          )}
+
+                          {split.unassigned.length > 0 && (
+                            <div className="text-[10.5px] text-[#991b1b] bg-[#fee2e2] border border-[#fca5a5] rounded px-2 py-1 mb-1.5">
+                              <b>Not in any part:</b>{' '}
+                              {split.unassigned.map(k => SUB_BY_KEY[k]?.label ?? k).join(', ')}.
+                              Because each part is priced from its own substrates, these are in no
+                              price at all — put them in a part or the quote is short.
+                            </div>
+                          )}
+
+                          <div className="text-[11px] font-semibold text-[#166534] tabular-nums">
+                            {shownParts.length} part{shownParts.length === 1 ? '' : 's'} ·{' '}
+                            {fmtCurrency(shownParts.reduce((t, p) => t + p.total, 0))}
+                            <span className="font-normal text-[#666]">
+                              {' '}— labour {fmtCurrency(split.labour)}, materials {fmtCurrency(split.materials)}
+                              {split.shared > 0 && <>, overhead and travel {fmtCurrency(split.shared)}</>}
+                              {consIndividual && <>. Consumables {fmtCurrency(consEffective)}, set per part</>}
+                            </span>
+                          </div>
+
+                          {lockedGap !== 0 && (
+                            <div className="flex items-center gap-2 flex-wrap mt-1 text-[10.5px] text-[#92400e]">
+                              <span>
+                                The parts come to {fmtCurrency(split.total)} against your locked price of{' '}
+                                {fmtCurrency(lockedPrice as number)}.
+                              </span>
+                              <button onClick={() => setScaleSplit(v => !v)}
+                                className="px-2 py-0.5 rounded border border-[#fbbf24] bg-[#fffbeb] hover:bg-white">
+                                {scaleSplit ? 'Use the costed figures' : 'Spread the locked price across them'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="bg-[#f5f4f0] rounded-lg px-3.5 py-3">
+                      <div className="grid grid-cols-3 gap-2.5">
+                        {([['Labour (adj)', labAdj], ['Materials+cons (adj)', matAdj],
+                           ['Overhead', adjSub * (overheadPct / 100)]] as [string, number][]).map(([l, v]) => (
+                          <div key={l}>
+                            <div className="text-[10px] text-[#666] font-semibold uppercase mb-0.5">{l}</div>
+                            <div className="text-[15px] font-bold">{fmtCurrency(v)}</div>
+                          </div>
+                        ))}
+                      </div>
+                      {consTotal > 0 && (
+                        <div className="flex justify-between items-center py-1 mt-2 border-t border-black/[0.06]">
+                          <span className="text-[10px] text-[#666] font-semibold uppercase">↳ Consumables (incl. in materials)</span>
+                          <span className="text-xs text-[#666]">{fmtCurrency(consTotal)}</span>
+                        </div>
+                      )}
+                      {travelCost > 0 && (
+                        <div className="flex justify-between items-center py-1 border-t border-black/[0.06]">
+                          <span className="text-[10px] text-[#666] font-semibold uppercase">Travel expenses</span>
+                          <span className="text-sm font-bold">{fmtCurrency(travelCost)}</span>
+                        </div>
+                      )}
+                      <div className="grid grid-cols-3 gap-2.5 mt-2">
+                        {([['Total ex GST', headlineEx, true], ['GST (10%)', headlineGst, false],
+                           ['Total inc GST', headlineEx + headlineGst, false]] as [string, number, boolean][]).map(([l, v, hl]) => (
+                          <div key={l}>
+                            <div className="text-[10px] text-[#666] font-semibold uppercase mb-0.5">{l}</div>
+                            <div className="text-base font-bold" style={hl ? { color: '#2563eb' } : undefined}>{fmtCurrency(v)}</div>
+                          </div>
+                        ))}
+                      </div>
+                      {partPriced && (
+                        <div className="text-[11px] text-[#1e40af] bg-[#eff6ff] rounded px-2 py-1.5 mt-2">
+                          Summed from the parts, because they do not all carry the quote's
+                          percentages. On the shared settings alone it would be {fmtCurrency(adjTotalEx)}.
+                        </div>
+                      )}
+                      {(bufDays > 0 || bufHrs > 0) && (
+                        <div className="text-xs text-[#666] border-t border-black/[0.08] pt-1.5 mt-1.5">
+                          Buffer: {bufDays > 0 && `${bufDays} day${bufDays !== 1 ? 's' : ''} `}
+                          {bufHrs > 0 && `${bufHrs} hr${bufHrs !== 1 ? 's' : ''}`} added to schedule
+                        </div>
+                      )}
+                    </div>
+                  </Card>
+
+                  <Card>
+                    <div className="flex justify-between items-center mb-2.5">
+                      <div className={`${CT} m-0`}>Paint Quantity Adjuster</div>
+                      <button onClick={() => setPaintRows(r => [...r, newPaintRow('', 0)])} className={BTN}>
+                        <Plus size={12} /> Add product
+                      </button>
+                    </div>
+                    <div className="text-[11px] text-[#666] mb-2.5">
+                      Enter litres needed per product. Choose tin sizes, set prices — materials cost recalculates live.
+                    </div>
+                    {paintRows.map(r => {
+                      const t = rowTins(r)
+                      return (
+                        <div key={r.id} className="border border-black/10 rounded-lg px-3 py-2.5 mb-2">
+                          <div className="flex gap-2 items-center mb-2 flex-wrap">
+                            <input value={r.product} placeholder="Product name (e.g. Wash and Wear Low Sheen)"
+                              onChange={e => patchPaint(r.id, { product: e.target.value })}
+                              className="flex-1 min-w-[180px] px-2 py-1.5 text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
+                            <div className="flex items-center gap-1">
+                              <input type="number" min={0} step="0.5" value={r.litres || ''}
+                                onChange={e => {
+                                  const l = parseFloat(e.target.value) || 0
+                                  patchPaint(r.id, { litres: l, qty: suggestTins(l) })
+                                }}
+                                className="w-16 px-1.5 py-1.5 text-center text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
+                              <span className="text-[11px] text-[#666]">L needed</span>
+                            </div>
+                            <button onClick={() => patchPaint(r.id, { qty: suggestTins(r.litres) })} className={BTN} title="Auto-suggest tins">
+                              <Sparkles size={11} /> Suggest tins
+                            </button>
+                            <button onClick={() => setPaintRows(x => x.filter(y => y.id !== r.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
+                          </div>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-xs border-collapse min-w-[420px]">
+                              <thead>
+                                <tr className="bg-[#f5f4f0]">
+                                  {TIN_SIZES.map(s => <th key={s} className="px-2 py-1.5 text-center font-semibold">{TIN_LABEL[s]}</th>)}
+                                  <th className="px-2 py-1.5 text-right font-semibold">Total L</th>
+                                  <th className="px-2 py-1.5 text-right font-semibold">Cost ex GST</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                <tr>
+                                  {TIN_SIZES.map(s => (
+                                    <td key={s} className="px-1 py-1.5 text-center">
+                                      <div className="flex flex-col gap-1 items-center">
+                                        <input type="number" min={0} value={r.qty[s] || 0}
+                                          onChange={e => patchPaint(r.id, { qty: { ...r.qty, [s]: parseInt(e.target.value) || 0 } })}
+                                          className="w-11 px-1 py-1 text-center text-xs bg-white border border-black/20 rounded focus:outline-none" />
+                                        <input type="number" min={0} step="0.01" value={r.price[s] || ''} placeholder="$"
+                                          onChange={e => patchPaint(r.id, { price: { ...r.price, [s]: parseFloat(e.target.value) || 0 } })}
+                                          className="w-14 px-1 py-1 text-center text-[11px] text-[#666] bg-white border border-black/20 rounded focus:outline-none" />
+                                      </div>
+                                    </td>
+                                  ))}
+                                  <td className="px-2 py-1.5 text-right font-semibold whitespace-nowrap">{t.litres.toFixed(1)} L</td>
+                                  <td className="px-2 py-1.5 text-right font-bold text-[#2563eb]">{fmtCurrency(t.cost)}</td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )
+                    })}
+                    {paintRows.length > 0 && (
+                      <div className="flex justify-between items-center mt-2.5 px-3 py-2.5 bg-[#f5f4f0] rounded-lg">
+                        <span className="text-xs text-[#666]">Total materials ex GST</span>
+                        <span className="font-bold text-base text-[#2563eb]">{fmtCurrency(paintTotal)}</span>
+                      </div>
+                    )}
+                  </Card>
+
+                  <Card>
+                    <div className={CT}>Labour Calculator</div>
+                    <div className="text-[11px] text-[#666] mb-2.5">
+                      Break down labour days by phase. Rates auto-fill from your painters above.
+                    </div>
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 mb-2.5">
+                      {([['Hrs per day', laHpd, setLaHpd], ['Days — Prep', laPrep, setLaPrep],
+                         ['Days — Top coats', laTop, setLaTop], ['Buffer days', laBufD, setLaBufD],
+                         ['Buffer hours', laBufH, setLaBufH]] as [string, number, (n: number) => void][]).map(([l, v, set]) => (
+                        <div key={l}>
+                          <label className="block text-[10px] uppercase font-bold text-[#666] mb-1">{l}</label>
+                          <input type="number" min={0} step="0.5" value={v || ''} placeholder="0"
+                            onChange={e => set(parseFloat(e.target.value) || 0)} className={INP} />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mb-2.5">
+                      {painters.map((p, i) => (
+                        <div key={p.id} className="flex items-center gap-2 mb-1.5 text-xs">
+                          <span className="w-24 text-[#666] truncate">{p.name || `Painter ${i + 1}`}</span>
+                          <span className="text-[#666]">$</span>
+                          <input type="number" min={0} value={laRates[i] ?? p.rate}
+                            onChange={e => setLaRates(r => {
+                              const n = painters.map((q, j) => r[j] ?? q.rate)
+                              n[i] = parseFloat(e.target.value) || 0
+                              return n
+                            })}
+                            className="w-16 px-1.5 py-1 text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
+                          <span className="text-[10px] text-[#999]">/hr</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="bg-[#f5f4f0] rounded-lg px-3 py-2.5">
+                      <div className="grid grid-cols-3 gap-2">
+                        {([['Total days', (laPrep + laTop).toFixed(1)],
+                           ['Buffer', laBufD > 0 || laBufH > 0 ? `${laBufD > 0 ? laBufD + 'd ' : ''}${laBufH > 0 ? laBufH + 'h' : ''}` : '—'],
+                           ['Total hours', laTotalHrs.toFixed(1)]] as [string, string][]).map(([l, v]) => (
+                          <div key={l}>
+                            <div className="text-[10px] text-[#666] font-semibold uppercase mb-0.5">{l}</div>
+                            <div className="text-[15px] font-bold">{v}</div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex justify-between items-center pt-2 mt-2 border-t border-black/[0.08]">
+                        <span className="text-xs text-[#666]">Labour cost ex GST</span>
+                        <span className="text-lg font-bold text-[#2563eb]">{fmtCurrency(laCost)}</span>
+                      </div>
+                    </div>
+                  </Card>
+
+                  {compJobs.length > 0 && (
+                    <Card>
+                      <div className={CT}>Comparable Past Jobs</div>
+                      <div className="text-xs text-[#666] mb-2.5">
+                        Found {compJobs.length} comparable finished job{compJobs.length !== 1 ? 's' : ''} — sorted by
+                        relevance. Margins calculated from logged materials &amp; labour.
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs border-collapse">
+                          <thead>
+                            <tr className="bg-[#f5f4f0]">
+                              <th className="px-2 py-1.5 text-left font-semibold">Job</th>
+                              <th className="px-2 py-1.5 text-right font-semibold">Agreed</th>
+                              <th className="px-2 py-1.5 text-right font-semibold">Real Cost</th>
+                              <th className="px-2 py-1.5 text-right font-semibold">Margin</th>
+                              <th className="px-2 py-1.5 text-center font-semibold">Sub Match</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {compJobs.map(c => (
+                              <tr key={c.job.id} className="border-b border-black/[0.06]">
+                                <td className="px-2 py-1.5">
+                                  <div className="font-medium">{c.job.client || '—'}</div>
+                                  <div className="text-[10px] text-[#666]">
+                                    {c.job.type || ''} · {(c.job.address || '').split(',')[0]}
+                                  </div>
+                                </td>
+                                <td className="px-2 py-1.5 text-right font-semibold">{fmtCurrency(c.job.agreed_ex_gst)}</td>
+                                <td className="px-2 py-1.5 text-right text-[#666]">{c.realCost > 0 ? fmtCurrency(c.realCost) : '—'}</td>
+                                <td className="px-2 py-1.5 text-right font-semibold"
+                                  style={{ color: c.margin === null ? '#666' : c.margin >= 30 ? '#27ae60' : c.margin >= 15 ? '#e67e22' : '#c0392b' }}>
+                                  {c.margin !== null ? `${c.margin.toFixed(1)}%` : '—'}
+                                </td>
+                                <td className="px-2 py-1.5 text-center">
+                                  <span className="text-[10px] bg-[#2563eb]/[0.13] text-[#2563eb] rounded-full px-1.5 py-0.5 font-semibold">
+                                    {c.matchPct > 0 ? `${c.matchPct}%` : 'type only'}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {compJobs.some(c => c.realCost === 0) && (
+                        <div className="text-[11px] text-[#666] mt-2 pt-1.5 border-t border-black/[0.06] flex items-center gap-1">
+                          <Info size={11} /> Log materials &amp; labour against a job to see real cost and margin.
+                        </div>
+                      )}
+                    </Card>
+                  )}
+
+            {/* Consumables, extra materials and hire sit here rather than in the
+                estimating column: they are what you add once the estimate exists
+                and you know what the job needs. Each can be one figure for the
+                whole quote, or set against individual parts. */}
+            <Card>
+              <div className={CT}>5. Consumables</div>
+              <div className="text-[11px] text-[#666] mb-2.5">
+                AI estimates masking tape, plastic, sandpaper, caulk, cloths, thinners and other consumables
+                based on your substrates and prep level.
+              </div>
+              <div className="flex gap-2 items-end mb-2.5 flex-wrap">
+                <div className="flex-1 min-w-[180px]">
+                  <label className="block text-[10px] uppercase font-bold text-[#666] mb-1">Prep Level</label>
+                  <select value={consPrep} onChange={e => setConsPrep(e.target.value)} className={INP}>
+                    {CONS_PREP.map(c => <option key={c.v} value={c.v}>{c.l}</option>)}
+                  </select>
+                </div>
+                <button onClick={runConsAI} disabled={consBusy} className={`${BTN_P} whitespace-nowrap disabled:opacity-50`}>
+                  {consBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Estimate
+                </button>
+              </div>
+              {consNotes && <div className="mb-2.5 px-3 py-2.5 bg-[#f5f4f0] rounded-lg text-xs text-[#666] leading-relaxed">{consNotes}</div>}
+              <div className="flex items-center gap-2">
+                <span className="text-[13px] text-[#666] font-semibold">Total consumables (ex GST)</span>
+                <div className="flex items-center gap-1 ml-auto">
+                  <span className="text-[15px] text-[#666]">$</span>
+                  <input type="number" min={0} value={consIndividual ? consEffective : (consTotal || '')}
+                    placeholder="0" disabled={consIndividual}
+                    onChange={e => setConsTotal(parseFloat(e.target.value) || 0)}
+                    className="w-24 text-base font-bold text-[#2563eb] border-2 border-[#2563eb] rounded-lg px-2 py-1.5 bg-[#f5f4f0] focus:outline-none disabled:opacity-70" />
+                </div>
+              </div>
+              {consIndividual && (
+                <div className="text-[11px] text-[#666] mt-1.5">
+                  Set per part in the split panel — this is their sum. Estimate again to
+                  re-seed it, or clear the per-part figures to go back to one number.
                 </div>
               )}
             </Card>
 
-            {estimate && (
-              <>
-                <Card>
-                  <div className={CT}>Cost Adjustments</div>
-                  <div className="text-xs text-[#666] mb-3">
-                    Base costs come from the estimate above. Adjustments apply live and set the quoted price.
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-3">
-                    {([
-                      ['Labour ex GST ($)', adjLab, setAdjLab, ''],
-                      ['Materials ex GST ($)', adjMat, setAdjMat, ''],
-                      ['Waste %', waste, setWaste, 'on materials'],
-                      ['Contingency %', contingency, setContingency, 'on labour'],
-                      ['Overhead %', overheadPct, setOverheadPct, 'on subtotal'],
-                      ['Buffer days', bufDays, setBufDays, ''],
-                      ['Buffer hours', bufHrs, setBufHrs, ''],
-                      ['Travel expenses ($)', travelCost, setTravelCost, 'ex GST'],
-                    ] as [string, number, (n: number) => void, string][]).map(([label, val, set, hint]) => (
-                      <div key={label}>
-                        <label className="block text-[10px] uppercase font-bold text-[#666] mb-1">
-                          {label} {hint && <span className="font-normal normal-case">({hint})</span>}
-                        </label>
-                        <input type="number" min={0} value={val || ''} placeholder="0"
-                          onChange={e => set(parseFloat(e.target.value) || 0)} className={INP} />
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* The four that reach each part's own arithmetic. Labour,
-                      materials and the buffers stay the quote's: they are the
-                      figures the parts are apportioned FROM, so setting them
-                      per part would be setting the same number twice. */}
-                  {settingParts.length > 0 && (
-                    <div className="mb-3">
-                      <div className="text-[11px] text-[#666] mb-2">
-                        Per part, where a part differs. An exterior on scaffold for three weeks
-                        carries more contingency than the inside of the same house. A part left
-                        alone follows the quote above — and once a part sets its own, the quoted
-                        total is the sum of the parts rather than the figure at the top.
-                      </div>
-                      <PartBlocks parts={settingParts} settings={partSettings} onReset={resetPart}
-                        fields={['waste', 'contingency', 'overheadPct', 'travelCost']}>
-                        {id => {
-                          const v = partSet(id)
-                          const own = partSettings[id] ?? {}
-                          return (
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                              {([
-                                ['Waste %', 'waste', v.waste, 'on materials'],
-                                ['Contingency %', 'contingency', v.contingency, 'on labour'],
-                                ['Overhead %', 'overheadPct', v.overheadPct, 'on subtotal'],
-                                ['Travel $', 'travelCost', v.travelCost, 'ex GST'],
-                              ] as [string, keyof SharedSettings, number, string][]).map(([label, field, val, hint]) => (
-                                <div key={field}>
-                                  <label className="block text-[10px] uppercase font-bold text-[#666] mb-1">
-                                    {label}
-                                    {(own as any)[field] === undefined && (
-                                      <span className="font-normal normal-case text-[#999]"> · quote's</span>
-                                    )}
-                                  </label>
-                                  {/* Empty means "as the quote says", which is why the
-                                      field is cleared rather than sent 0 — a 0 here is a
-                                      decision that this part carries none. */}
-                                  <input type="number" min={0}
-                                    value={(own as any)[field] === undefined ? '' : val}
-                                    placeholder={String(val)} title={hint}
-                                    onChange={e => setPart(id, field,
-                                      e.target.value === '' ? '' : (parseFloat(e.target.value) || 0))}
-                                    className={INP} />
-                                </div>
-                              ))}
-                            </div>
-                          )
-                        }}
-                      </PartBlocks>
-                    </div>
+            <Card>
+              <div className="flex justify-between items-center mb-2">
+                <div className={`${CT} m-0`}>5b. Extra Materials</div>
+                <button onClick={() => setExtraMats(m => [...m, { id: genId('em'), name: '', cost: 0 }])} className={BTN}><Plus size={12} /> Add</button>
+              </div>
+              {extraMats.length === 0 ? <div className="text-[#666] text-xs">None added.</div> : groupByPart(extraMats).map(g => (
+              <div key={g.key} className={g.label ? 'rounded-lg border border-gray-200 bg-[#fafaf8] p-2 mb-1.5' : ''}>
+                {g.label && <div className="text-[11px] font-bold text-gray-900 mb-1">{g.label}</div>}
+                {g.rows.map(m => (
+                <div key={m.id} className="flex items-center gap-2 mb-1.5">
+                  <input value={m.name} placeholder="e.g. Stain blocker, specialty primer"
+                    onChange={e => setExtraMats(x => x.map(y => y.id === m.id ? { ...y, name: e.target.value } : y))}
+                    className="flex-1 min-w-0 px-2 py-1.5 text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
+                  <input type="number" value={m.cost || ''} placeholder="0"
+                    onChange={e => setExtraMats(x => x.map(y => y.id === m.id ? { ...y, cost: parseFloat(e.target.value) || 0 } : y))}
+                    className="w-20 px-2 py-1.5 text-right font-mono text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
+                  {splitting && (
+                    <select value={m.part ?? ''} title="Which part carries this"
+                      onChange={e => setExtraMats(x => x.map(y => y.id === m.id
+                        ? { ...y, part: e.target.value || undefined } : y))}
+                      className="w-28 px-1 py-1.5 text-[11px] bg-white border border-black/20 rounded-lg focus:outline-none">
+                      <option value="">All parts</option>
+                      {split.parts.map(pt => <option key={pt.id} value={pt.id}>{pt.label}</option>)}
+                    </select>
                   )}
-                  {/* ── Split into priced parts ── */}
-                  <div className="mb-3 border border-black/[0.12] rounded-lg overflow-hidden">
-                    <label className="flex items-center gap-2 px-3 py-2 bg-[#f5f4f0] cursor-pointer">
-                      <input type="checkbox" checked={splitOn}
-                        onChange={e => {
-                          setSplitOn(e.target.checked)
-                          // Seed from the preset on the way in, so the parts
-                          // are editable from the first click.
-                          if (e.target.checked && !splitParts.length) {
-                            setSplitParts(presetParts(splitBy, quotedKeys(substrates), jobType, extraServices))
-                          }
-                        }}
-                        className="w-4 h-4 accent-blue-600" />
-                      <span className="text-[11px] font-bold uppercase tracking-wide">
-                        Split into priced parts
-                      </span>
-                      <span className="text-[10px] font-normal normal-case text-[#666]">
-                        — separate prices for interior, exterior, the deck, on one quote
-                      </span>
-                    </label>
-
-                    {splitOn && (
-                      <div className="px-3 py-2.5">
-                        <div className="flex items-center gap-2 mb-2 flex-wrap">
-                          {(['group', 'service', 'custom'] as SplitBy[]).map(b => (
-                            <button key={b}
-                              onClick={() => {
-                                setSplitBy(b)
-                                if (b !== 'custom') {
-                                  setSplitParts(presetParts(b, quotedKeys(substrates), jobType, extraServices))
-                                }
-                              }}
-                              className={`text-[11px] px-2.5 py-1 rounded-lg border ${splitBy === b
-                                ? 'bg-blue-600 text-white border-blue-600'
-                                : 'bg-white border-black/[0.15] hover:bg-[#f5f4f0]'}`}>
-                              {b === 'group' ? 'By area' : b === 'service' ? 'By service' : 'My own'}
-                            </button>
-                          ))}
-                          <button onClick={() => setSplitParts(p => [...p, newPart()])}
-                            className="text-[11px] px-2 py-1 rounded-lg bg-white border border-black/[0.15] hover:bg-[#f5f4f0]">
-                            + Part
-                          </button>
-                          {/* Seeded from how they are currently apportioned, so
-                              turning this on changes nothing until you edit it. */}
-                          <button
-                            onClick={() => setConsByPart(consIndividual
-                              ? {}
-                              : Object.fromEntries(split.parts.map(x => {
-                                  const direct = split.labour + split.materials
-                                  const mine = x.labour + x.materials
-                                  const share = direct > 0 ? mine / direct : 1 / split.parts.length
-                                  return [x.id, Math.round(consTotal * share)]
-                                })))}
-                            className="text-[11px] px-2 py-1 rounded-lg bg-white border border-black/[0.15] hover:bg-[#f5f4f0]">
-                            {consIndividual ? 'Share consumables again' : 'Consumables per part'}
-                          </button>
-                        </div>
-
-                        {shownParts.map((part, i) => (
-                          <div key={part.id} className="border border-black/[0.1] rounded-lg p-2 mb-1.5">
-                            <div className="flex items-center gap-2 mb-1">
-                              <input value={part.label}
-                                onChange={e => setSplitParts(ps => ps.map(x =>
-                                  x.id === part.id ? { ...x, label: e.target.value } : x))}
-                                className="flex-1 text-[12px] font-semibold px-1.5 py-0.5 border border-black/[0.12] rounded" />
-                              <span className="text-[13px] font-bold font-mono whitespace-nowrap"
-                                title={`Labour ${fmtCurrency(part.labour)} · materials ${fmtCurrency(part.materials)} · overhead and travel ${fmtCurrency(part.shared)}`}>
-                                {fmtCurrency(part.total)}
-                              </span>
-                              <button onClick={() => setSplitParts(ps => ps.filter(x => x.id !== part.id))}
-                                title="Remove this part — its substrates go back to unassigned"
-                                className="text-[#c0392b]"><X size={12} /></button>
-                            </div>
-                            <div className="flex items-center gap-2 flex-wrap mb-1">
-                              <span className="text-[10px] text-[#666] tabular-nums">
-                                Labour {fmtCurrency(part.labour)} · materials {fmtCurrency(part.materials)}
-                                {part.shared > 0 && <> · overhead and travel {fmtCurrency(part.shared)}</>}
-                              </span>
-                              <label className="flex items-center gap-1 ml-auto text-[10px] text-[#666]">
-                                Consumables $
-                                <input type="number" min={0} step="10"
-                                  value={consByPart[part.id] ?? ''}
-                                  placeholder={consIndividual ? '0' : 'shared'}
-                                  title="Masking a deck costs nothing like masking an interior. Set it here and this group carries its own."
-                                  onChange={e => {
-                                    const v = e.target.value
-                                    setConsByPart(c => {
-                                      const n = { ...c }
-                                      if (v === '') delete n[part.id]
-                                      else n[part.id] = parseFloat(v) || 0
-                                      return n
-                                    })
-                                  }}
-                                  className="w-16 px-1 py-0.5 border border-black/[0.15] rounded text-right tabular-nums" />
-                              </label>
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                              {part.keys.map(k => (
-                                <button key={k}
-                                  title={i + 1 < split.parts.length ? 'Move to the next part' : 'Move to the first part'}
-                                  onClick={() => {
-                                    const to = split.parts[(i + 1) % split.parts.length]
-                                    setSplitParts(ps => ps.map(x =>
-                                      x.id === part.id ? { ...x, keys: x.keys.filter(y => y !== k) }
-                                        : x.id === to.id ? { ...x, keys: [...x.keys, k] } : x))
-                                  }}
-                                  className="text-[10px] px-1.5 py-0.5 rounded bg-[#eef5ff] text-[#1e40af] hover:bg-[#dbeafe]">
-                                  {SUB_BY_KEY[k]?.label ?? k}
-                                </button>
-                              ))}
-                              {!part.keys.length && (
-                                <span className="text-[10px] text-[#666]">
-                                  Nothing in this part, so it prices at nothing.
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-
-                        {/* Which part each step's labour belongs to.
-                            Only in process mode: in quantity mode the labour
-                            comes from the surfaces and there are no steps. */}
-                        {!byQty && processes.length > 0 && shownParts.length > 1 && (
-                          <div className="border border-black/[0.1] rounded-lg p-2 mb-1.5">
-                            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                              <span className="text-[11px] font-semibold">Labour steps</span>
-                              <span className="text-[10px] text-[#666]">
-                                Masking and set-up paint nothing, so they spread across every part
-                                until you say whose they are.
-                              </span>
-                              {processes.some(x => x.service) && (
-                                <button
-                                  title="Every step tagged with a service goes to the part of the same name"
-                                  onClick={() => setProcesses(ps => ps.map(x => {
-                                    const match = shownParts.find(pt =>
-                                      x.service && pt.label.toLowerCase().includes(x.service.toLowerCase()))
-                                    return match ? { ...x, part: match.id } : x
-                                  }))}
-                                  className="ml-auto text-[10px] px-2 py-0.5 rounded-lg bg-white border border-black/[0.15] hover:bg-[#f5f4f0]">
-                                  Assign by service
-                                </button>
-                              )}
-                              {processes.some(x => x.part) && (
-                                <button onClick={() => setProcesses(ps => ps.map(x => ({ ...x, part: undefined })))}
-                                  className="text-[10px] px-2 py-0.5 rounded-lg bg-white border border-black/[0.15] hover:bg-[#f5f4f0]">
-                                  Clear
-                                </button>
-                              )}
-                            </div>
-                            {processes.filter(x => (x.hours || 0) > 0).map(x => {
-                              const auto = autoLandsOn(x, shownParts, quotedKeys(substrates))
-                              return (
-                                <div key={x.id} className="flex items-center gap-2 py-0.5 text-[10.5px]">
-                                  <span className="flex-1 truncate" title={x.name}>{x.name}</span>
-                                  <span className="text-[#666] tabular-nums whitespace-nowrap">
-                                    {(x.hours || 0).toFixed(1)}h · {fmtCurrency(stepLabour(x, avgRate, painters.length))}
-                                  </span>
-                                  <select value={x.part ?? ''}
-                                    onChange={e => setProcesses(ps => ps.map(y =>
-                                      y.id === x.id ? { ...y, part: e.target.value || undefined } : y))}
-                                    className={`w-[140px] px-1 py-0.5 border rounded text-[10.5px] ${
-                                      x.part ? 'border-[#2563eb] text-[#1e40af]' : 'border-black/[0.15]'}`}>
-                                    <option value="">
-                                      {auto.spread ? 'Auto — spread' : `Auto — ${auto.part?.label ?? ''}`}
-                                    </option>
-                                    {shownParts.map(pt => <option key={pt.id} value={pt.id}>{pt.label}</option>)}
-                                  </select>
-                                </div>
-                              )
-                            })}
-                          </div>
-                        )}
-
-                        {split.unassigned.length > 0 && (
-                          <div className="text-[10.5px] text-[#991b1b] bg-[#fee2e2] border border-[#fca5a5] rounded px-2 py-1 mb-1.5">
-                            <b>Not in any part:</b>{' '}
-                            {split.unassigned.map(k => SUB_BY_KEY[k]?.label ?? k).join(', ')}.
-                            Because each part is priced from its own substrates, these are in no
-                            price at all — put them in a part or the quote is short.
-                          </div>
-                        )}
-
-                        <div className="text-[11px] font-semibold text-[#166534] tabular-nums">
-                          {shownParts.length} part{shownParts.length === 1 ? '' : 's'} ·{' '}
-                          {fmtCurrency(shownParts.reduce((t, p) => t + p.total, 0))}
-                          <span className="font-normal text-[#666]">
-                            {' '}— labour {fmtCurrency(split.labour)}, materials {fmtCurrency(split.materials)}
-                            {split.shared > 0 && <>, overhead and travel {fmtCurrency(split.shared)}</>}
-                            {consIndividual && <>. Consumables {fmtCurrency(consEffective)}, set per part</>}
-                          </span>
-                        </div>
-
-                        {lockedGap !== 0 && (
-                          <div className="flex items-center gap-2 flex-wrap mt-1 text-[10.5px] text-[#92400e]">
-                            <span>
-                              The parts come to {fmtCurrency(split.total)} against your locked price of{' '}
-                              {fmtCurrency(lockedPrice as number)}.
-                            </span>
-                            <button onClick={() => setScaleSplit(v => !v)}
-                              className="px-2 py-0.5 rounded border border-[#fbbf24] bg-[#fffbeb] hover:bg-white">
-                              {scaleSplit ? 'Use the costed figures' : 'Spread the locked price across them'}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="bg-[#f5f4f0] rounded-lg px-3.5 py-3">
-                    <div className="grid grid-cols-3 gap-2.5">
-                      {([['Labour (adj)', labAdj], ['Materials+cons (adj)', matAdj],
-                         ['Overhead', adjSub * (overheadPct / 100)]] as [string, number][]).map(([l, v]) => (
-                        <div key={l}>
-                          <div className="text-[10px] text-[#666] font-semibold uppercase mb-0.5">{l}</div>
-                          <div className="text-[15px] font-bold">{fmtCurrency(v)}</div>
-                        </div>
-                      ))}
-                    </div>
-                    {consTotal > 0 && (
-                      <div className="flex justify-between items-center py-1 mt-2 border-t border-black/[0.06]">
-                        <span className="text-[10px] text-[#666] font-semibold uppercase">↳ Consumables (incl. in materials)</span>
-                        <span className="text-xs text-[#666]">{fmtCurrency(consTotal)}</span>
-                      </div>
-                    )}
-                    {travelCost > 0 && (
-                      <div className="flex justify-between items-center py-1 border-t border-black/[0.06]">
-                        <span className="text-[10px] text-[#666] font-semibold uppercase">Travel expenses</span>
-                        <span className="text-sm font-bold">{fmtCurrency(travelCost)}</span>
-                      </div>
-                    )}
-                    <div className="grid grid-cols-3 gap-2.5 mt-2">
-                      {([['Total ex GST', headlineEx, true], ['GST (10%)', headlineGst, false],
-                         ['Total inc GST', headlineEx + headlineGst, false]] as [string, number, boolean][]).map(([l, v, hl]) => (
-                        <div key={l}>
-                          <div className="text-[10px] text-[#666] font-semibold uppercase mb-0.5">{l}</div>
-                          <div className="text-base font-bold" style={hl ? { color: '#2563eb' } : undefined}>{fmtCurrency(v)}</div>
-                        </div>
-                      ))}
-                    </div>
-                    {partPriced && (
-                      <div className="text-[11px] text-[#1e40af] bg-[#eff6ff] rounded px-2 py-1.5 mt-2">
-                        Summed from the parts, because they do not all carry the quote's
-                        percentages. On the shared settings alone it would be {fmtCurrency(adjTotalEx)}.
-                      </div>
-                    )}
-                    {(bufDays > 0 || bufHrs > 0) && (
-                      <div className="text-xs text-[#666] border-t border-black/[0.08] pt-1.5 mt-1.5">
-                        Buffer: {bufDays > 0 && `${bufDays} day${bufDays !== 1 ? 's' : ''} `}
-                        {bufHrs > 0 && `${bufHrs} hr${bufHrs !== 1 ? 's' : ''}`} added to schedule
-                      </div>
-                    )}
-                  </div>
-                </Card>
-
-                <Card>
-                  <div className="flex justify-between items-center mb-2.5">
-                    <div className={`${CT} m-0`}>Paint Quantity Adjuster</div>
-                    <button onClick={() => setPaintRows(r => [...r, newPaintRow('', 0)])} className={BTN}>
-                      <Plus size={12} /> Add product
-                    </button>
-                  </div>
-                  <div className="text-[11px] text-[#666] mb-2.5">
-                    Enter litres needed per product. Choose tin sizes, set prices — materials cost recalculates live.
-                  </div>
-                  {paintRows.map(r => {
-                    const t = rowTins(r)
-                    return (
-                      <div key={r.id} className="border border-black/10 rounded-lg px-3 py-2.5 mb-2">
-                        <div className="flex gap-2 items-center mb-2 flex-wrap">
-                          <input value={r.product} placeholder="Product name (e.g. Wash and Wear Low Sheen)"
-                            onChange={e => patchPaint(r.id, { product: e.target.value })}
-                            className="flex-1 min-w-[180px] px-2 py-1.5 text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
-                          <div className="flex items-center gap-1">
-                            <input type="number" min={0} step="0.5" value={r.litres || ''}
-                              onChange={e => {
-                                const l = parseFloat(e.target.value) || 0
-                                patchPaint(r.id, { litres: l, qty: suggestTins(l) })
-                              }}
-                              className="w-16 px-1.5 py-1.5 text-center text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
-                            <span className="text-[11px] text-[#666]">L needed</span>
-                          </div>
-                          <button onClick={() => patchPaint(r.id, { qty: suggestTins(r.litres) })} className={BTN} title="Auto-suggest tins">
-                            <Sparkles size={11} /> Suggest tins
-                          </button>
-                          <button onClick={() => setPaintRows(x => x.filter(y => y.id !== r.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
-                        </div>
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-xs border-collapse min-w-[420px]">
-                            <thead>
-                              <tr className="bg-[#f5f4f0]">
-                                {TIN_SIZES.map(s => <th key={s} className="px-2 py-1.5 text-center font-semibold">{TIN_LABEL[s]}</th>)}
-                                <th className="px-2 py-1.5 text-right font-semibold">Total L</th>
-                                <th className="px-2 py-1.5 text-right font-semibold">Cost ex GST</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <tr>
-                                {TIN_SIZES.map(s => (
-                                  <td key={s} className="px-1 py-1.5 text-center">
-                                    <div className="flex flex-col gap-1 items-center">
-                                      <input type="number" min={0} value={r.qty[s] || 0}
-                                        onChange={e => patchPaint(r.id, { qty: { ...r.qty, [s]: parseInt(e.target.value) || 0 } })}
-                                        className="w-11 px-1 py-1 text-center text-xs bg-white border border-black/20 rounded focus:outline-none" />
-                                      <input type="number" min={0} step="0.01" value={r.price[s] || ''} placeholder="$"
-                                        onChange={e => patchPaint(r.id, { price: { ...r.price, [s]: parseFloat(e.target.value) || 0 } })}
-                                        className="w-14 px-1 py-1 text-center text-[11px] text-[#666] bg-white border border-black/20 rounded focus:outline-none" />
-                                    </div>
-                                  </td>
-                                ))}
-                                <td className="px-2 py-1.5 text-right font-semibold whitespace-nowrap">{t.litres.toFixed(1)} L</td>
-                                <td className="px-2 py-1.5 text-right font-bold text-[#2563eb]">{fmtCurrency(t.cost)}</td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    )
-                  })}
-                  {paintRows.length > 0 && (
-                    <div className="flex justify-between items-center mt-2.5 px-3 py-2.5 bg-[#f5f4f0] rounded-lg">
-                      <span className="text-xs text-[#666]">Total materials ex GST</span>
-                      <span className="font-bold text-base text-[#2563eb]">{fmtCurrency(paintTotal)}</span>
-                    </div>
-                  )}
-                </Card>
-
-                <Card>
-                  <div className={CT}>Labour Calculator</div>
-                  <div className="text-[11px] text-[#666] mb-2.5">
-                    Break down labour days by phase. Rates auto-fill from your painters above.
-                  </div>
-                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 mb-2.5">
-                    {([['Hrs per day', laHpd, setLaHpd], ['Days — Prep', laPrep, setLaPrep],
-                       ['Days — Top coats', laTop, setLaTop], ['Buffer days', laBufD, setLaBufD],
-                       ['Buffer hours', laBufH, setLaBufH]] as [string, number, (n: number) => void][]).map(([l, v, set]) => (
-                      <div key={l}>
-                        <label className="block text-[10px] uppercase font-bold text-[#666] mb-1">{l}</label>
-                        <input type="number" min={0} step="0.5" value={v || ''} placeholder="0"
-                          onChange={e => set(parseFloat(e.target.value) || 0)} className={INP} />
-                      </div>
-                    ))}
-                  </div>
-                  <div className="mb-2.5">
-                    {painters.map((p, i) => (
-                      <div key={p.id} className="flex items-center gap-2 mb-1.5 text-xs">
-                        <span className="w-24 text-[#666] truncate">{p.name || `Painter ${i + 1}`}</span>
-                        <span className="text-[#666]">$</span>
-                        <input type="number" min={0} value={laRates[i] ?? p.rate}
-                          onChange={e => setLaRates(r => {
-                            const n = painters.map((q, j) => r[j] ?? q.rate)
-                            n[i] = parseFloat(e.target.value) || 0
-                            return n
-                          })}
-                          className="w-16 px-1.5 py-1 text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
-                        <span className="text-[10px] text-[#999]">/hr</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="bg-[#f5f4f0] rounded-lg px-3 py-2.5">
-                    <div className="grid grid-cols-3 gap-2">
-                      {([['Total days', (laPrep + laTop).toFixed(1)],
-                         ['Buffer', laBufD > 0 || laBufH > 0 ? `${laBufD > 0 ? laBufD + 'd ' : ''}${laBufH > 0 ? laBufH + 'h' : ''}` : '—'],
-                         ['Total hours', laTotalHrs.toFixed(1)]] as [string, string][]).map(([l, v]) => (
-                        <div key={l}>
-                          <div className="text-[10px] text-[#666] font-semibold uppercase mb-0.5">{l}</div>
-                          <div className="text-[15px] font-bold">{v}</div>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="flex justify-between items-center pt-2 mt-2 border-t border-black/[0.08]">
-                      <span className="text-xs text-[#666]">Labour cost ex GST</span>
-                      <span className="text-lg font-bold text-[#2563eb]">{fmtCurrency(laCost)}</span>
-                    </div>
-                  </div>
-                </Card>
-
-                {compJobs.length > 0 && (
-                  <Card>
-                    <div className={CT}>Comparable Past Jobs</div>
-                    <div className="text-xs text-[#666] mb-2.5">
-                      Found {compJobs.length} comparable finished job{compJobs.length !== 1 ? 's' : ''} — sorted by
-                      relevance. Margins calculated from logged materials &amp; labour.
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs border-collapse">
-                        <thead>
-                          <tr className="bg-[#f5f4f0]">
-                            <th className="px-2 py-1.5 text-left font-semibold">Job</th>
-                            <th className="px-2 py-1.5 text-right font-semibold">Agreed</th>
-                            <th className="px-2 py-1.5 text-right font-semibold">Real Cost</th>
-                            <th className="px-2 py-1.5 text-right font-semibold">Margin</th>
-                            <th className="px-2 py-1.5 text-center font-semibold">Sub Match</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {compJobs.map(c => (
-                            <tr key={c.job.id} className="border-b border-black/[0.06]">
-                              <td className="px-2 py-1.5">
-                                <div className="font-medium">{c.job.client || '—'}</div>
-                                <div className="text-[10px] text-[#666]">
-                                  {c.job.type || ''} · {(c.job.address || '').split(',')[0]}
-                                </div>
-                              </td>
-                              <td className="px-2 py-1.5 text-right font-semibold">{fmtCurrency(c.job.agreed_ex_gst)}</td>
-                              <td className="px-2 py-1.5 text-right text-[#666]">{c.realCost > 0 ? fmtCurrency(c.realCost) : '—'}</td>
-                              <td className="px-2 py-1.5 text-right font-semibold"
-                                style={{ color: c.margin === null ? '#666' : c.margin >= 30 ? '#27ae60' : c.margin >= 15 ? '#e67e22' : '#c0392b' }}>
-                                {c.margin !== null ? `${c.margin.toFixed(1)}%` : '—'}
-                              </td>
-                              <td className="px-2 py-1.5 text-center">
-                                <span className="text-[10px] bg-[#2563eb]/[0.13] text-[#2563eb] rounded-full px-1.5 py-0.5 font-semibold">
-                                  {c.matchPct > 0 ? `${c.matchPct}%` : 'type only'}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    {compJobs.some(c => c.realCost === 0) && (
-                      <div className="text-[11px] text-[#666] mt-2 pt-1.5 border-t border-black/[0.06] flex items-center gap-1">
-                        <Info size={11} /> Log materials &amp; labour against a job to see real cost and margin.
-                      </div>
-                    )}
-                  </Card>
-                )}
-
-          {/* Consumables, extra materials and hire sit here rather than in the
-              estimating column: they are what you add once the estimate exists
-              and you know what the job needs. Each can be one figure for the
-              whole quote, or set against individual parts. */}
-          <Card>
-            <div className={CT}>5. Consumables</div>
-            <div className="text-[11px] text-[#666] mb-2.5">
-              AI estimates masking tape, plastic, sandpaper, caulk, cloths, thinners and other consumables
-              based on your substrates and prep level.
-            </div>
-            <div className="flex gap-2 items-end mb-2.5 flex-wrap">
-              <div className="flex-1 min-w-[180px]">
-                <label className="block text-[10px] uppercase font-bold text-[#666] mb-1">Prep Level</label>
-                <select value={consPrep} onChange={e => setConsPrep(e.target.value)} className={INP}>
-                  {CONS_PREP.map(c => <option key={c.v} value={c.v}>{c.l}</option>)}
-                </select>
-              </div>
-              <button onClick={runConsAI} disabled={consBusy} className={`${BTN_P} whitespace-nowrap disabled:opacity-50`}>
-                {consBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Estimate
-              </button>
-            </div>
-            {consNotes && <div className="mb-2.5 px-3 py-2.5 bg-[#f5f4f0] rounded-lg text-xs text-[#666] leading-relaxed">{consNotes}</div>}
-            <div className="flex items-center gap-2">
-              <span className="text-[13px] text-[#666] font-semibold">Total consumables (ex GST)</span>
-              <div className="flex items-center gap-1 ml-auto">
-                <span className="text-[15px] text-[#666]">$</span>
-                <input type="number" min={0} value={consIndividual ? consEffective : (consTotal || '')}
-                  placeholder="0" disabled={consIndividual}
-                  onChange={e => setConsTotal(parseFloat(e.target.value) || 0)}
-                  className="w-24 text-base font-bold text-[#2563eb] border-2 border-[#2563eb] rounded-lg px-2 py-1.5 bg-[#f5f4f0] focus:outline-none disabled:opacity-70" />
-              </div>
-            </div>
-            {consIndividual && (
-              <div className="text-[11px] text-[#666] mt-1.5">
-                Set per part in the split panel — this is their sum. Estimate again to
-                re-seed it, or clear the per-part figures to go back to one number.
-              </div>
-            )}
-          </Card>
-
-          <Card>
-            <div className="flex justify-between items-center mb-2">
-              <div className={`${CT} m-0`}>5b. Extra Materials</div>
-              <button onClick={() => setExtraMats(m => [...m, { id: genId('em'), name: '', cost: 0 }])} className={BTN}><Plus size={12} /> Add</button>
-            </div>
-            {extraMats.length === 0 ? <div className="text-[#666] text-xs">None added.</div> : groupByPart(extraMats).map(g => (
-            <div key={g.key} className={g.label ? 'rounded-lg border border-gray-200 bg-[#fafaf8] p-2 mb-1.5' : ''}>
-              {g.label && <div className="text-[11px] font-bold text-gray-900 mb-1">{g.label}</div>}
-              {g.rows.map(m => (
-              <div key={m.id} className="flex items-center gap-2 mb-1.5">
-                <input value={m.name} placeholder="e.g. Stain blocker, specialty primer"
-                  onChange={e => setExtraMats(x => x.map(y => y.id === m.id ? { ...y, name: e.target.value } : y))}
-                  className="flex-1 min-w-0 px-2 py-1.5 text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
-                <input type="number" value={m.cost || ''} placeholder="0"
-                  onChange={e => setExtraMats(x => x.map(y => y.id === m.id ? { ...y, cost: parseFloat(e.target.value) || 0 } : y))}
-                  className="w-20 px-2 py-1.5 text-right font-mono text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
-                {splitting && (
-                  <select value={m.part ?? ''} title="Which part carries this"
-                    onChange={e => setExtraMats(x => x.map(y => y.id === m.id
-                      ? { ...y, part: e.target.value || undefined } : y))}
-                    className="w-28 px-1 py-1.5 text-[11px] bg-white border border-black/20 rounded-lg focus:outline-none">
-                    <option value="">All parts</option>
-                    {split.parts.map(pt => <option key={pt.id} value={pt.id}>{pt.label}</option>)}
-                  </select>
-                )}
-                <button onClick={() => setExtraMats(x => x.filter(y => y.id !== m.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
+                  <button onClick={() => setExtraMats(x => x.filter(y => y.id !== m.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
+                </div>
+                ))}
               </div>
               ))}
-            </div>
-            ))}
-          </Card>
+            </Card>
 
-          <Card>
-            <div className={CT}>Access and equipment hire</div>
-            <div className="text-[11px] text-[#666] mb-2">
-              Scaffold, lifts, trestles. Assign a line to a part and that part carries it;
-              leave it on all parts and it is shared across them by cost.
-            </div>
-            <div>
-            <div className="flex justify-between items-center mb-1">
-              <label className="text-xs font-medium text-gray-500">Access &amp; Equipment Hire</label>
-              <button onClick={() => setEquip(x => [...x, { id: genId('eq'), name: '', cost: 0 }])} className={BTN}><Plus size={11} /> Add</button>
-            </div>
-            {groupByPart(equip).map(g => (
-            <div key={g.key} className={g.label ? 'rounded-lg border border-gray-200 bg-[#fafaf8] p-2 mb-1.5' : ''}>
-              {g.label && <div className="text-[11px] font-bold text-gray-900 mb-1">{g.label}</div>}
-              {g.rows.map(eq => (
-              <div key={eq.id} className="flex items-center gap-2 mb-1.5">
-                <input value={eq.name} placeholder="e.g. Scaffold hire, boom lift"
-                  onChange={e => setEquip(x => x.map(y => y.id === eq.id ? { ...y, name: e.target.value } : y))}
-                  className="flex-1 min-w-0 px-2 py-1.5 text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
-                <input type="number" value={eq.cost || ''} placeholder="0"
-                  onChange={e => setEquip(x => x.map(y => y.id === eq.id ? { ...y, cost: parseFloat(e.target.value) || 0 } : y))}
-                  className="w-20 px-2 py-1.5 text-right font-mono text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
-                {splitting && (
-                  <select value={eq.part ?? ''} title="Which part carries this"
-                    onChange={e => setEquip(x => x.map(y => y.id === eq.id
-                      ? { ...y, part: e.target.value || undefined } : y))}
-                    className="w-28 px-1 py-1.5 text-[11px] bg-white border border-black/20 rounded-lg focus:outline-none">
-                    <option value="">All parts</option>
-                    {split.parts.map(pt => <option key={pt.id} value={pt.id}>{pt.label}</option>)}
-                  </select>
-                )}
-                <button onClick={() => setEquip(x => x.filter(y => y.id !== eq.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
+            <Card>
+              <div className={CT}>Access and equipment hire</div>
+              <div className="text-[11px] text-[#666] mb-2">
+                Scaffold, lifts, trestles. Assign a line to a part and that part carries it;
+                leave it on all parts and it is shared across them by cost.
+              </div>
+              <div>
+              <div className="flex justify-between items-center mb-1">
+                <label className="text-xs font-medium text-gray-500">Access &amp; Equipment Hire</label>
+                <button onClick={() => setEquip(x => [...x, { id: genId('eq'), name: '', cost: 0 }])} className={BTN}><Plus size={11} /> Add</button>
+              </div>
+              {groupByPart(equip).map(g => (
+              <div key={g.key} className={g.label ? 'rounded-lg border border-gray-200 bg-[#fafaf8] p-2 mb-1.5' : ''}>
+                {g.label && <div className="text-[11px] font-bold text-gray-900 mb-1">{g.label}</div>}
+                {g.rows.map(eq => (
+                <div key={eq.id} className="flex items-center gap-2 mb-1.5">
+                  <input value={eq.name} placeholder="e.g. Scaffold hire, boom lift"
+                    onChange={e => setEquip(x => x.map(y => y.id === eq.id ? { ...y, name: e.target.value } : y))}
+                    className="flex-1 min-w-0 px-2 py-1.5 text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
+                  <input type="number" value={eq.cost || ''} placeholder="0"
+                    onChange={e => setEquip(x => x.map(y => y.id === eq.id ? { ...y, cost: parseFloat(e.target.value) || 0 } : y))}
+                    className="w-20 px-2 py-1.5 text-right font-mono text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
+                  {splitting && (
+                    <select value={eq.part ?? ''} title="Which part carries this"
+                      onChange={e => setEquip(x => x.map(y => y.id === eq.id
+                        ? { ...y, part: e.target.value || undefined } : y))}
+                      className="w-28 px-1 py-1.5 text-[11px] bg-white border border-black/20 rounded-lg focus:outline-none">
+                      <option value="">All parts</option>
+                      {split.parts.map(pt => <option key={pt.id} value={pt.id}>{pt.label}</option>)}
+                    </select>
+                  )}
+                  <button onClick={() => setEquip(x => x.filter(y => y.id !== eq.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
+                </div>
+                ))}
               </div>
               ))}
-            </div>
-            ))}
-            {equipTotal > 0 && (
-              <div className="flex justify-between items-center px-2.5 py-2 bg-[#f5f4f0] rounded-[7px] text-xs mt-1">
-                <span className="text-[#666]">Equipment hire total (ex GST)</span>
-                <span className="font-bold text-sm text-[#2563eb]">{fmtCurrency(equipTotal)}</span>
-              </div>
-            )}
-              </div>
-          </Card>
+              {equipTotal > 0 && (
+                <div className="flex justify-between items-center px-2.5 py-2 bg-[#f5f4f0] rounded-[7px] text-xs mt-1">
+                  <span className="text-[#666]">Equipment hire total (ex GST)</span>
+                  <span className="font-bold text-sm text-[#2563eb]">{fmtCurrency(equipTotal)}</span>
+                </div>
+              )}
+                </div>
+            </Card>
+                </>
+              )}
+
               </>
             )}
 
-            </>
-          )}
 
+            <Card>
+              <div className={CT}>Running Totals</div>
+              {([
+                ['Labour ex GST', labourCost],
+                ['Materials ex GST', materials.total],
+                ['Consumables ex GST', consEffective],
+                ['Equipment hire ex GST', equipTotal],
+                ['Subtotal ex GST', subtotal],
+                ['GST 10%', gst],
+                ['TOTAL inc GST', subtotal + gst],
+              ] as [string, number][]).map(([l, v], i) => (
+                <div key={l} className={`flex justify-between py-1.5 ${i >= 4 ? 'border-t border-black/[0.12] font-bold' : 'border-b border-black/[0.06]'}`}>
+                  <span className="text-[13px]">{l}</span>
+                  <span className="text-[13px]" style={l.startsWith('TOTAL') ? { color: '#0a7c4e' } : undefined}>{fmtCurrency(v)}</span>
+                </div>
+              ))}
+            </Card>
 
-          <Card>
-            <div className={CT}>Running Totals</div>
-            {([
-              ['Labour ex GST', labourCost],
-              ['Materials ex GST', materials.total],
-              ['Consumables ex GST', consEffective],
-              ['Equipment hire ex GST', equipTotal],
-              ['Subtotal ex GST', subtotal],
-              ['GST 10%', gst],
-              ['TOTAL inc GST', subtotal + gst],
-            ] as [string, number][]).map(([l, v], i) => (
-              <div key={l} className={`flex justify-between py-1.5 ${i >= 4 ? 'border-t border-black/[0.12] font-bold' : 'border-b border-black/[0.06]'}`}>
-                <span className="text-[13px]">{l}</span>
-                <span className="text-[13px]" style={l.startsWith('TOTAL') ? { color: '#0a7c4e' } : undefined}>{fmtCurrency(v)}</span>
-              </div>
-            ))}
-          </Card>
-
-          <Card>
-            <div className={CT}>Actions</div>
-            {Object.keys(totals).length === 0 && (
-              <div className="flex items-start gap-2 bg-[#fffbeb] border border-[#fbbf24] rounded-lg px-3 py-2 mb-3 text-[11px] text-[#92400e]">
-                <AlertTriangle size={13} className="shrink-0 mt-px" />
-                <span>
-                  No substrates have a quantity yet, so the exported quote will have no
-                  Coating System table. Tick the substrates and enter quantities first.
-                </span>
-              </div>
-            )}
-            <div className="bg-[#f5f4f0] rounded-[10px] px-3.5 py-3 mb-3">
-              <div className="text-[11px] font-bold uppercase text-[#666] mb-2 tracking-wide">Locked Price (ex GST)</div>
-              <div className="flex gap-2 items-center">
-                <span className="text-[15px] text-[#666]">$</span>
-                <input type="number" min={0} step="0.01" value={lockedPrice}
-                  onChange={e => setLockedPrice(e.target.value === '' ? '' : parseFloat(e.target.value) || 0)}
-                  placeholder="Enter final agreed price…"
-                  className="flex-1 min-w-0 text-base font-bold text-[#2563eb] border-2 border-[#2563eb] rounded-lg px-2.5 py-2 bg-white focus:outline-none" />
-                <Lock size={14} className="text-[#666]" />
-              </div>
-              {typeof lockedPrice === 'number' && lockedPrice > 0 && (
-                <div className="text-[11px] text-[#666] mt-1.5">
-                  {fmtCurrency(lockedPrice)} ex GST · {fmtCurrency(lockedPrice * 1.1)} inc GST
-                  {adjTotalEx > 0 && <> · {lockedPrice >= adjTotalEx ? '+' : ''}{(((lockedPrice - adjTotalEx) / adjTotalEx) * 100).toFixed(1)}% vs calculated</>}
+            <Card>
+              <div className={CT}>Actions</div>
+              {Object.keys(totals).length === 0 && (
+                <div className="flex items-start gap-2 bg-[#fffbeb] border border-[#fbbf24] rounded-lg px-3 py-2 mb-3 text-[11px] text-[#92400e]">
+                  <AlertTriangle size={13} className="shrink-0 mt-px" />
+                  <span>
+                    No substrates have a quantity yet, so the exported quote will have no
+                    Coating System table. Tick the substrates and enter quantities first.
+                  </span>
                 </div>
               )}
-            </div>
-            <div className="flex gap-2 flex-wrap">
-              <button onClick={() => lockAndSave.mutate()} disabled={!client.trim() || lockAndSave.isPending}
-                className={`${BTN_P} disabled:opacity-50`}>
-                {lockAndSave.isPending ? <Loader2 size={13} className="animate-spin" /> : <Lock size={13} />}
-                {quoteId ? 'Update saved quote' : 'Lock & Save'}
-              </button>
-              <button onClick={exportQuote} className={BTN_P}><FileDown size={13} /> Export Quote</button>
-              <button onClick={() => saveJob.mutate()} disabled={!client.trim() || saveJob.isPending}
-                className={`${BTN_P} disabled:opacity-50`}>
-                {saveJob.isPending ? <Loader2 size={13} className="animate-spin" /> : <Hammer size={13} />} Save as Job
-              </button>
-              <button onClick={saveDraft} className={BTN}><Save size={13} /> Save Draft</button>
-              <button onClick={clearAll} className={BTN}><RefreshCw size={13} /> New</button>
-            </div>
-            <div className="text-[11px] text-[#666] mt-2">
-              {!client.trim()
-                ? 'Enter a client name to save this quote.'
-                : <>Lock &amp; Save keeps this quote permanently in <button onClick={() => nav('/quotes')} className="text-[#2563eb] underline">Saved Quotes</button> — reviewable and re-openable later. Drafts are a scratchpad and get replaced.</>}
-            </div>
-          </Card>
+              <div className="bg-[#f5f4f0] rounded-[10px] px-3.5 py-3 mb-3">
+                <div className="text-[11px] font-bold uppercase text-[#666] mb-2 tracking-wide">Locked Price (ex GST)</div>
+                <div className="flex gap-2 items-center">
+                  <span className="text-[15px] text-[#666]">$</span>
+                  <input type="number" min={0} step="0.01" value={lockedPrice}
+                    onChange={e => setLockedPrice(e.target.value === '' ? '' : parseFloat(e.target.value) || 0)}
+                    placeholder="Enter final agreed price…"
+                    className="flex-1 min-w-0 text-base font-bold text-[#2563eb] border-2 border-[#2563eb] rounded-lg px-2.5 py-2 bg-white focus:outline-none" />
+                  <Lock size={14} className="text-[#666]" />
+                </div>
+                {typeof lockedPrice === 'number' && lockedPrice > 0 && (
+                  <div className="text-[11px] text-[#666] mt-1.5">
+                    {fmtCurrency(lockedPrice)} ex GST · {fmtCurrency(lockedPrice * 1.1)} inc GST
+                    {adjTotalEx > 0 && <> · {lockedPrice >= adjTotalEx ? '+' : ''}{(((lockedPrice - adjTotalEx) / adjTotalEx) * 100).toFixed(1)}% vs calculated</>}
+                  </div>
+                )}
+              </div>
+              <div className="flex gap-2 flex-wrap">
+                <button onClick={() => lockAndSave.mutate()} disabled={!client.trim() || lockAndSave.isPending}
+                  className={`${BTN_P} disabled:opacity-50`}>
+                  {lockAndSave.isPending ? <Loader2 size={13} className="animate-spin" /> : <Lock size={13} />}
+                  {quoteId ? 'Update saved quote' : 'Lock & Save'}
+                </button>
+                <button onClick={exportQuote} className={BTN_P}><FileDown size={13} /> Export Quote</button>
+                <button onClick={() => saveJob.mutate()} disabled={!client.trim() || saveJob.isPending}
+                  className={`${BTN_P} disabled:opacity-50`}>
+                  {saveJob.isPending ? <Loader2 size={13} className="animate-spin" /> : <Hammer size={13} />} Save as Job
+                </button>
+                <button onClick={saveDraft} className={BTN}><Save size={13} /> Save Draft</button>
+                <button onClick={clearAll} className={BTN}><RefreshCw size={13} /> New</button>
+              </div>
+              <div className="text-[11px] text-[#666] mt-2">
+                {!client.trim()
+                  ? 'Enter a client name to save this quote.'
+                  : <>Lock &amp; Save keeps this quote permanently in <button onClick={() => nav('/quotes')} className="text-[#2563eb] underline">Saved Quotes</button> — reviewable and re-openable later. Drafts are a scratchpad and get replaced.</>}
+              </div>
+            </Card>
 
-          <Card>
-            <div className={CT}>Pricing benchmarks</div>
-            <table className="w-full text-xs">
-              <tbody>
-                {BENCHMARKS.map(([t, r]) => (
-                  <tr key={t}>
-                    <td className="px-2 py-1.5 border-b border-black/[0.06]">{t}</td>
-                    <td className="px-2 py-1.5 border-b border-black/[0.06] font-semibold text-[#0a7c4e]">{r}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
-        </div>
+            <Card>
+              <div className={CT}>Pricing benchmarks</div>
+              <table className="w-full text-xs">
+                <tbody>
+                  {BENCHMARKS.map(([t, r]) => (
+                    <tr key={t}>
+                      <td className="px-2 py-1.5 border-b border-black/[0.06]">{t}</td>
+                      <td className="px-2 py-1.5 border-b border-black/[0.06] font-semibold text-[#0a7c4e]">{r}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
       </div>
 
       {/* On a phone the right column lands after nine cards, so the panel gets
