@@ -63,6 +63,26 @@ export function splitOf(totalEx: number, cashEx: number): { invoiceEx: number; c
   return { invoiceEx: Math.round((total - cash) * 100) / 100, cashEx: Math.round(cash * 100) / 100 }
 }
 
+/**
+ * Changing the cash half of a bill that is already split.
+ *
+ * The total stays put and the cash comes out of the invoice — but the cash
+ * itself is taken as typed, never clamped. `splitOf` caps it at the total,
+ * which is right when splitting a figure that exists and wrong while one is
+ * being typed: on an invoice with no amount yet the total is nothing, every
+ * keystroke capped to nothing, and the field looked like it refused digits.
+ *
+ * More cash than there is to bill empties the invoice and raises what the
+ * job was billed, which is what entering it plainly means.
+ */
+export function applyCash(
+  invoiceEx: number, currentCashEx: number, nextCashEx: number,
+): { invoiceEx: number; cashEx: number } {
+  const total = Math.max(0, n(invoiceEx)) + Math.max(0, n(currentCashEx))
+  const cash = Math.round(Math.max(0, n(nextCashEx)) * 100) / 100
+  return { invoiceEx: Math.round(Math.max(0, total - cash) * 100) / 100, cashEx: cash }
+}
+
 /** The total being billed, from an invoice as stored. */
 export const totalBilledEx = (inv: Inv): number => billedExGST(inv)
 
