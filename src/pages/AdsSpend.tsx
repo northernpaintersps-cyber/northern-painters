@@ -8,6 +8,7 @@ import { fmtCurrency, genId, today, normaliseDate } from '@/lib/utils'
 import { Plus, Loader2, Trash2, TrendingUp } from 'lucide-react'
 import { invalidateTable } from '../lib/queryKeys'
 import { Surface as Card, CT_BASE } from '@/components/ui/Card'
+import { TABLE, TH, TR, TR_HOVER } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -307,11 +308,11 @@ export default function AdsSpend() {
         <Card className="overflow-hidden mb-3.5">
           <div className="px-3.5 py-3 text-[11px] font-bold text-[#666] uppercase border-b border-black/[0.12]">Monthly breakdown</div>
           <div className="overflow-auto max-h-[50vh]">
-            <table className="w-full border-collapse text-[12.5px]">
+            <table className={TABLE}>
               <thead>
                 <tr>
                   {['Month','Ad spend','Leads','Won','Completed','Revenue','ROI'].map((h, i) => (
-                    <th key={i} className={`px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2] ${i ? 'text-right' : 'text-left'}`}>{h}</th>
+                    <th key={i} className={`${TH} ${i ? 'text-right' : 'text-left'}`}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -321,7 +322,7 @@ export default function AdsSpend() {
                   const [yr, mo] = period.split('-')
                   const label = new Date(parseInt(yr), parseInt(mo) - 1, 1).toLocaleDateString('en-AU', { month: 'short', year: 'numeric' })
                   return (
-                    <tr key={period} className="border-b border-black/[0.06]">
+                    <tr key={period} className={TR}>
                       <td className="px-2.5 py-[7px] font-medium">{label}</td>
                       <td className="px-2.5 py-[7px] text-right text-[#dc2626]">{fmtCurrency(d.spend)}</td>
                       <td className="px-2.5 py-[7px] text-right">{d.leads}</td>
@@ -344,17 +345,17 @@ export default function AdsSpend() {
       <Card className="overflow-hidden">
         <div className="px-3.5 py-3 text-[11px] font-bold text-[#666] uppercase border-b border-black/[0.12]">Ad spend log</div>
         <div className="overflow-auto max-h-[50vh]">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className={TABLE}>
             <thead>
               <tr>
                 {['Date','Platform','Amount','Notes',''].map((h, i) => (
-                  <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
+                  <th key={i} className={`${TH} text-left`}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {[...ads].sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(a => (
-                <tr key={a.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                <tr key={a.id} className={TR_HOVER}>
                   <td className="px-2.5 py-[7px]">{a.date || '—'}</td>
                   <td className="px-2.5 py-[7px]">{a.platform || '—'}</td>
                   <td className="px-2.5 py-[7px] font-medium">{fmtCurrency(a.amount)}</td>

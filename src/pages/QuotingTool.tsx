@@ -73,6 +73,7 @@ import { CT, Card, TOOL_BTN } from '@/components/ui/Card'
 // identical bar the label being `block ... mb-1` rather than the wrapper's
 // own flex gap, which renders the same.
 import { FieldWrapper as Field } from '@/components/ui/Field'
+import { TR } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 const INP = 'w-full px-2.5 py-2 text-[13px] bg-white border border-black/20 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500'
@@ -2274,7 +2275,7 @@ export default function QuotingTool() {
                       <table className="w-full text-[11px] mt-1.5 border-collapse">
                         <tbody>
                           {extractRes.finishes.map((f, i) => (
-                            <tr key={i} className="border-b border-black/[0.06]">
+                            <tr key={i} className={TR}>
                               <td className="py-1 pr-2 font-medium">{f.area}</td>
                               <td className="py-1 pr-2 text-[#666]">{f.product}</td>
                               <td className="py-1 pr-2 text-[#666]">{f.colour}</td>
@@ -2685,7 +2686,7 @@ export default function QuotingTool() {
                     </thead>
                     <tbody>
                       {qtyLines.map(l => (
-                        <tr key={l.key} className="border-b border-black/[0.06]">
+                        <tr key={l.key} className={TR}>
                           <td className="px-2 py-1">{l.label}</td>
                           <td className="px-2 py-1 font-mono text-right">{l.qty}</td>
                           <td className="px-2 py-1 text-[10px] text-[#666]">{l.unit}</td>
@@ -3697,7 +3698,7 @@ export default function QuotingTool() {
                           </thead>
                           <tbody>
                             {compJobs.map(c => (
-                              <tr key={c.job.id} className="border-b border-black/[0.06]">
+                              <tr key={c.job.id} className={TR}>
                                 <td className="px-2 py-1.5">
                                   <div className="font-medium">{c.job.client || '—'}</div>
                                   <div className="text-[10px] text-[#666]">

@@ -17,6 +17,7 @@ import ReadHoursModal from '@/components/ReadHoursModal'
 import InfoTip, { TipCalc } from '@/components/InfoTip'
 import { SyncedInput } from '@/components/ui/SyncedInput'
 import { SURFACE } from '@/components/ui/Card'
+import { TABLE, TH, TR_HOVER } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -315,7 +316,7 @@ export default function Labour() {
 
       <div className={`${SURFACE} overflow-hidden`}>
         <div className="overflow-auto max-h-[70vh]">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className={TABLE}>
             <thead>
               <tr>
                 {[
@@ -325,7 +326,7 @@ export default function Labour() {
                   { h: 'Charge/hr', c: '#2563eb' }, { h: 'Billable', c: '#2563eb' },
                   { h: 'Billing' }, { h: 'W.Pay' }, { h: 'Paid?' }, { h: 'Notes' }, { h: '' },
                 ].map((c, i) => (
-                  <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]"
+                  <th key={i} className={`${TH} text-left`}
                     style={{ color: c.c ?? '#666' }}>{c.h}</th>
                 ))}
               </tr>
@@ -339,7 +340,7 @@ export default function Labour() {
                 const mg = isBill(l) && bill > 0 ? ((bill - cost) / bill) * 100 : null
                 const job = jobs.find(j => j.id === l.job_id)
                 return (
-                  <tr key={l.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                  <tr key={l.id} className={TR_HOVER}>
                     <td className="px-2.5 py-[7px]">
                       <SyncedInput type="date" value={l.date ?? ''} className={II} style={{ width: 110 }}
                         onBlur={e => { if (e.target.value !== (l.date ?? '')) upsert.mutate({ ...l, date: e.target.value || null }) }} />

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { invalidateTable } from '../lib/queryKeys'
 import { SURFACE } from '@/components/ui/Card'
+import { TABLE, TH, TR_HOVER } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -206,11 +207,11 @@ export default function Enquiries() {
 
       <div className={`${SURFACE} overflow-hidden`}>
         <div className="overflow-auto max-h-[70vh]">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className={TABLE}>
             <thead>
               <tr>
                 {['Date','Client','Phone','Job type','Source','Status','Next action','Docs','Site Visit','Converted',''].map((h, i) => (
-                  <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
+                  <th key={i} className={`${TH} text-left`}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -220,7 +221,7 @@ export default function Enquiries() {
                 const sv = siteVisits.find(s => s.job_id && s.job_id === e.job_id)
                   ?? (e.client ? siteVisits.find(s => s.client === e.client) : undefined)
                 return (
-                  <tr key={e.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                  <tr key={e.id} className={TR_HOVER}>
                     <td className="px-2.5 py-[7px] text-xs">{e.date || '—'}</td>
                     <td className="px-2.5 py-[7px] font-medium">{e.client}</td>
                     <td className="px-2.5 py-[7px] text-xs">{e.phone || ''}</td>

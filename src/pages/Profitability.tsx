@@ -10,6 +10,7 @@ import { jobProfit, byJob } from '@/lib/jobBilling'
 import { useBusinessSettings } from '@/pages/SettingsPage'
 import { Loader2, X } from 'lucide-react'
 import { SURFACE } from '@/components/ui/Card'
+import { TABLE, TH_BASE, TR_HOVER } from '@/components/ui/Table'
 
 const JS_OPTS = ['Not Started','Scheduled','In Progress','Hourly Rate Accepted','Finished','Closed']
 
@@ -161,7 +162,7 @@ export default function Profitability() {
 
       <div className={`${SURFACE} overflow-hidden`}>
         <div className="overflow-auto max-h-[70vh]">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className={TABLE}>
             <thead>
               <tr>
                 {[
@@ -172,7 +173,7 @@ export default function Profitability() {
                   { h: 'Total cost', r: true }, { h: 'Gross profit', r: true }, { h: 'Margin', r: true },
                 ].map((c, i) => (
                   <th key={i}
-                    className={`px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap sticky top-0 z-[2] ${c.r ? 'text-right' : 'text-left'}`}
+                    className={`${TH_BASE} px-2.5 py-[7px] sticky top-0 z-[2] ${c.r ? 'text-right' : 'text-left'}`}
                     style={{ background: c.y ? '#fefce8' : '#fafaf8' }}>{c.h}</th>
                 ))}
               </tr>
@@ -184,7 +185,7 @@ export default function Profitability() {
                 const labWarn = r.estLab > 0 && r.labourCost / r.estLab >= 0.9 && !labOver
                 const matWarn = r.estMat > 0 && r.matCost / r.estMat >= 0.9 && !matOver
                 return (
-                  <tr key={r.j.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8] cursor-pointer" onClick={() => nav(jobPath(r.j.id))}>
+                  <tr key={r.j.id} className={`${TR_HOVER} cursor-pointer`} onClick={() => nav(jobPath(r.j.id))}>
                     <td className="px-2.5 py-[7px] text-[#2563eb] font-medium">{r.j.id}</td>
                     <td className="px-2.5 py-[7px]">
                       {r.j.client}

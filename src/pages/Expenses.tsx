@@ -10,6 +10,7 @@ import { PAID_BY, businessShare } from '@/lib/cashBooks'
 import { Plus, Loader2, Trash2, Edit2 } from 'lucide-react'
 import { invalidateTable } from '../lib/queryKeys'
 import { SURFACE } from '@/components/ui/Card'
+import { TABLE, TH, TR_HOVER } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -199,17 +200,17 @@ export default function Expenses() {
 
       <div className={`${SURFACE} overflow-hidden`}>
         <div className="overflow-auto max-h-[70vh]">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className={TABLE}>
             <thead>
               <tr>
                 {['Date','Supplier','Description','Category','Ex GST','GST','Inc GST','GST?',''].map((h, i) => (
-                  <th key={i} className={`px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2] ${[4,5,6].includes(i) ? 'text-right' : i === 7 ? 'text-center' : 'text-left'}`}>{h}</th>
+                  <th key={i} className={`${TH} ${[4,5,6].includes(i) ? 'text-right' : i === 7 ? 'text-center' : 'text-left'}`}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {rows.map(e => (
-                <tr key={e.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                <tr key={e.id} className={TR_HOVER}>
                   <td className="px-2.5 py-[7px] text-xs whitespace-nowrap">{e.date || '—'}</td>
                   <td className="px-2.5 py-[7px] text-xs">{e.supplier || '—'}</td>
                   <td className="px-2.5 py-[7px] text-xs max-w-[180px] truncate">{e.exp_desc || ''}</td>

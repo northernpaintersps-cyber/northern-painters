@@ -16,6 +16,7 @@ import { photosToScope } from '@/lib/ai'
 import { useBusinessSettings } from '@/pages/SettingsPage'
 import { SUB_BY_KEY, newSubLine } from '@/lib/substrates'
 import { SURFACE } from '@/components/ui/Card'
+import { TABLE, TH, TR_HOVER } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -328,17 +329,17 @@ export default function SiteVisits() {
 
           <div className={`${SURFACE} overflow-hidden`}>
             <div className="overflow-auto max-h-[70vh]">
-              <table className="w-full border-collapse text-[12.5px]">
+              <table className={TABLE}>
                 <thead>
                   <tr>
                     {['Date','Client','Address','Job Type','Areas','Photos','Status',''].map((h, i) => (
-                      <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
+                      <th key={i} className={`${TH} text-left`}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map(({ v, d }) => (
-                    <tr key={v.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                    <tr key={v.id} className={TR_HOVER}>
                       <td className="px-2.5 py-[7px] whitespace-nowrap">{v.date || '—'}</td>
                       <td className="px-2.5 py-[7px] font-medium">{d.client || '—'}</td>
                       <td className="px-2.5 py-[7px] text-xs text-[#666] max-w-[180px] truncate">

@@ -23,6 +23,7 @@ import { depositPct, jobValueEx, depositPath } from '@/lib/deposit'
 import { useBusinessSettings } from '@/pages/SettingsPage'
 import { SyncedInput } from '@/components/ui/SyncedInput'
 import { ICON_BTN, SURFACE } from '@/components/ui/Card'
+import { TABLE, TH, TR_HOVER } from '@/components/ui/Table'
 
 
 // ── Types ────────────────────────────────────────────────────
@@ -303,11 +304,11 @@ export default function Jobs() {
             </div>
           ) : (
             <div className="overflow-auto max-h-[70vh]">
-              <table className="w-full border-collapse text-[12.5px]">
+              <table className={TABLE}>
                 <thead>
                   <tr>
                     {['ID','Client','Address','Agreed ex GST','Quote status','Job status','Start','Days','Weather',''].map((h, i) => (
-                      <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
+                      <th key={i} className={`${TH} text-left`}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -316,7 +317,7 @@ export default function Jobs() {
                     const vc = varCount[j.id] || 0
                     const scheduled = ['Scheduled','In Progress','Hourly Rate Accepted'].includes(j.status || '')
                     return (
-                      <tr key={j.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                      <tr key={j.id} className={TR_HOVER}>
                         <td className="px-2.5 py-[7px] whitespace-nowrap">
                           {/* The number opens the job's own page; Edit still
                               opens the modal, which is the quick form. */}

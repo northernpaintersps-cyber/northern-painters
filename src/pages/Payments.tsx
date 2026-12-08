@@ -20,6 +20,7 @@ import { jobAddOns } from '@/lib/invoiceLines'
 import { invalidateTable } from '../lib/queryKeys'
 import { SyncedInput } from '@/components/ui/SyncedInput'
 import { SURFACE } from '@/components/ui/Card'
+import { TABLE } from '@/components/ui/Table'
 
 type Milestone = { label: string; pct: number; amount: number; dueDate: string; received: boolean; receivedDate: string }
 type Row = Record<string, any>
@@ -371,7 +372,7 @@ export default function Payments() {
                 style={{ width: `${Math.min(pct, 100)}%`, background: allDone ? '#0a7c4e' : '#2563eb' }} />
             </div>
 
-            <table className="w-full border-collapse text-[12.5px] mt-2.5">
+            <table className={`${TABLE} mt-2.5`}>
               <thead>
                 <tr>
                   {['Milestone', cash ? 'Amount (no GST)' : 'Amount inc GST', 'Due', 'Status', ''].map((h, i) => (

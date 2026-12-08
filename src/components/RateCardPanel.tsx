@@ -18,6 +18,7 @@ import {
 import { SUB_BY_KEY, unitLabel } from '@/lib/substrates'
 import { fmtCurrency } from '@/lib/utils'
 import { SURFACE } from '@/components/ui/Card'
+import { TH_BASE, TR } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -148,12 +149,12 @@ export default function RateCardPanel({ jobs, labour, materials, variations }: {
             <table className="w-full border-collapse text-[12px] mb-2.5">
               <thead>
                 <tr>{['Service', 'Cost /m²', 'Charged /m²', 'Hrs /m²', 'Margin', 'Jobs', ''].map(h => (
-                  <th key={h} className="text-left px-2 py-1 border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap">{h}</th>
+                  <th key={h} className={`text-left px-2 py-1 ${TH_BASE}`}>{h}</th>
                 ))}</tr>
               </thead>
               <tbody>
                 {proposal.services.map(s => (
-                  <tr key={s.service} className="border-b border-black/[0.06]">
+                  <tr key={s.service} className={TR}>
                     <td className="px-2 py-1">{s.service}</td>
                     <td className="px-2 py-1 font-mono">{s.costPerSqm != null ? fmtCurrency(s.costPerSqm) : '—'}</td>
                     <td className="px-2 py-1 font-mono">{s.pricePerSqm != null ? fmtCurrency(s.pricePerSqm) : '—'}</td>
@@ -196,7 +197,7 @@ export default function RateCardPanel({ jobs, labour, materials, variations }: {
                 </thead>
                 <tbody>
                   {proposal.substrates.map(s => (
-                    <tr key={`${s.key}:${s.service ?? ''}`} className="border-b border-black/[0.06]">
+                    <tr key={`${s.key}:${s.service ?? ''}`} className={TR}>
                       <td className="px-2 py-1">
                         {SUB_BY_KEY[s.key]?.label ?? s.key}
                         <span className="text-[#999]"> /{unitLabel(SUB_BY_KEY[s.key]?.unit ?? 'sqm')}</span>

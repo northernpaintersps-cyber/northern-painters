@@ -16,6 +16,7 @@ import { fyLabel, fyOptions, currentFY } from '@/lib/fy'
 import { Plus, Loader2, Trash2, Edit2, Truck } from 'lucide-react'
 import { invalidateTable } from '../lib/queryKeys'
 import { SURFACE } from '@/components/ui/Card'
+import { TABLE, TH } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -223,11 +224,11 @@ export default function Assets() {
 
       <div className={`${SURFACE} overflow-hidden`}>
         <div className="overflow-auto max-h-[70vh]">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className={TABLE}>
             <thead>
               <tr>
                 {['Asset', 'Category', 'Bought', 'Cost ex GST', 'Method', `Dep. FY ${fyLabel(year)}`, 'Written down', ''].map((h, i) => (
-                  <th key={i} className={`px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2] ${[3, 5, 6].includes(i) ? 'text-right' : 'text-left'}`}>{h}</th>
+                  <th key={i} className={`${TH} ${[3, 5, 6].includes(i) ? 'text-right' : 'text-left'}`}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -375,7 +376,7 @@ export default function Assets() {
                 {METHOD_LABEL[assetMethod(scheduleOf)]} · {fmtCurrency(scheduleOf.cost_ex_gst || 0)} ex GST
                 {businessShare(scheduleOf) < 1 && ` · ${Math.round(businessShare(scheduleOf) * 100)}% business use`}
               </div>
-              <table className="w-full border-collapse text-[12.5px]">
+              <table className={TABLE}>
                 <thead>
                   <tr>{['Year', 'Opening', 'Depreciation', 'Deductible', 'Closing'].map((h, i) => (
                     <th key={h} className={`px-2 py-1.5 border-b border-black/[0.12] text-[#666] font-medium ${i ? 'text-right' : 'text-left'}`}>{h}</th>

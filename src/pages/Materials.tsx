@@ -21,6 +21,7 @@ import {
 import { invalidateTable } from '../lib/queryKeys'
 import { SyncedInput } from '@/components/ui/SyncedInput'
 import { SURFACE } from '@/components/ui/Card'
+import { TABLE, TH, TR, TR_HOVER } from '@/components/ui/Table'
 
 const CATEGORIES = ['Paint', 'Primer/Undercoat', 'Filler/Putty', 'Tape/Masking', 'Brushes/Rollers', 'Sandpaper/Prep', 'Caulk/Sealant', 'Solvent/Cleaner', 'Hardware', 'Other']
 // 'Not billable' is work or paint the client never pays for — making good a
@@ -386,11 +387,11 @@ export default function Materials() {
           <div className="flex justify-center py-12"><Loader2 size={20} className="animate-spin text-blue-600" /></div>
         ) : (
           <div className="overflow-auto max-h-[70vh]">
-            <table className="w-full border-collapse text-[12.5px]">
+            <table className={TABLE}>
               <thead>
                 <tr>
                   {['Date','Job','Supplier','Item','Ex GST','GST','Inc GST','Billing','Category','Notes',''].map((h, i) => (
-                    <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
+                    <th key={i} className={`${TH} text-left`}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -399,7 +400,7 @@ export default function Materials() {
                   const items = lineItemsOf(m)
                   return (
                   <Fragment key={m.id}>
-                  <tr className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                  <tr className={TR_HOVER}>
                     <td className="px-2.5 py-[7px]">
                       <SyncedInput type="date" value={m.date ?? ''} className={II} style={{ width: 118 }}
                         onBlur={e => { if (e.target.value !== (m.date ?? '')) quickEdit(m, { date: e.target.value || null }) }} />
@@ -473,7 +474,7 @@ export default function Materials() {
                     </td>
                   </tr>
                   {openRows.has(m.id) && items.length > 0 && (
-                    <tr className="border-b border-black/[0.06] bg-[#fafaf8]">
+                    <tr className={`${TR} bg-[#fafaf8]`}>
                       <td colSpan={11} className="px-2.5 py-2">
                         <LineItemsTable items={items} />
                       </td>
