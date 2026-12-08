@@ -18,6 +18,7 @@ import {
   BENCHMARKS, coverageFor, serviceFor, serviceGroups, UNDERCOAT_PRODUCTS, matchProduct,
 } from '@/lib/quoteData'
 import { scopedKeys, phaseInScope, inScopeSteps, tickedUnmeasured } from '@/lib/processScope'
+import { partMaterials, partPaintTotal, paintLine } from '@/lib/partMaterials'
 import {
   SUBSTRATES, SUB_BY_KEY, emptySubstrates, normaliseSubstrates,
   substrateLines as buildSubLines, substrateTotals, subTotal, newSubLine,
@@ -678,7 +679,10 @@ export default function QuotingTool() {
       if (tot <= 0) continue
       for (const [k, l] of Object.entries(mine)) byKey[k] = (byKey[k] ?? 0) + r.cost * (l / tot)
     }
-    return { rows, byKey, total: rows.reduce((s, r) => s + r.cost, 0) + extraMatTotal }
+    // litresFor comes out too: it is which surface asked for each litre, and
+    // that is what makes a per-part shopping list possible — see
+    // lib/partMaterials.
+    return { rows, byKey, litresFor, total: rows.reduce((s, r) => s + r.cost, 0) + extraMatTotal }
   }, [totals, substrates, biz, extraMatTotal, finishSpecs])
 
   /**
@@ -804,6 +808,18 @@ export default function QuotingTool() {
        adjLab, adjMat, contingency, waste, overheadPct, consEffective, consByPart,
        extraMatTotal, extraMatByPart, equipTotal, equipByPart,
        travelCost, estimate, pricingByPart, npByPart])
+
+  /**
+   * What each part's materials actually are, not just what they cost.
+   *
+   * Keyed off shownParts so a part renamed or re-stocked while the estimator
+   * drags substrates between parts keeps up, and off the same litres map the
+   * per-part price is built from, so the lists and the figures cannot disagree.
+   */
+  const partPaint = useMemo(
+    () => partMaterials(materials.rows, materials.litresFor,
+      split.parts.map(p => ({ id: p.id, keys: p.keys }))),
+    [materials.rows, materials.litresFor, split.parts])
 
   /** A locked price is for the whole job; the groups will not land on it. */
   const splitting = splitOn && split.parts.length > 1
@@ -1531,6 +1547,16 @@ export default function QuotingTool() {
               + `${fmtCurrency(r.perLitre)}/L = ${fmtCurrency(r.cost)} (tins not yet chosen)`)
             .join('\n')
             + `\nTOTAL MATERIALS: ${fmtCurrency(materials.total)} ex GST`
+            // Split: the same litres again, part by part. A quote that prices
+            // each part separately has to say what each part's materials are,
+            // or the figures are the only thing holding the parts apart.
+            + (splitting
+              ? '\n\nMATERIALS BY PART:\n' + shownParts.map(pt =>
+                  `${pt.label}: ` + ((partPaint.byPart[pt.id] ?? []).length
+                    ? (partPaint.byPart[pt.id] ?? []).map(paintLine).join(', ')
+                      + ` = ${fmtCurrency(partPaintTotal(partPaint.byPart[pt.id]))} ex GST`
+                    : 'no paint priced against it')).join('\n')
+              : '')
           : 'No paint products found in library — estimate manually.',
         materialsTotal: materials.total,
         painterDesc: `${painters.length} painter${painters.length !== 1 ? 's' : ''} @ ${painters.map(p => '$' + p.rate).join(', ')}/hr`,
@@ -3199,8 +3225,49 @@ export default function QuotingTool() {
                                   </span>
                                 )}
                               </div>
+
+                              {/* What this part's materials money actually buys.
+                                  The exterior may be bought three weeks after
+                                  the interior is finished, and a client who
+                                  drops a part wants to know what comes off
+                                  with it. */}
+                              {(partPaint.byPart[part.id]?.length ?? 0) > 0 && (
+                                <div className="mt-1.5 border-t border-black/[0.06] pt-1.5">
+                                  <div className="text-[10px] font-semibold text-[#666] uppercase tracking-wide mb-0.5">
+                                    Paint for this part
+                                  </div>
+                                  <div className="flex flex-col gap-0.5">
+                                    {partPaint.byPart[part.id].map(pp => (
+                                      <div key={pp.product} className="flex items-baseline gap-2 text-[10px]">
+                                        <span className="flex-1 text-[#333]">{paintLine(pp)}</span>
+                                        <span className="tabular-nums text-[#666]">{fmtCurrency(pp.cost)}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                  {(extraMatByPart[part.id] ?? 0) > 0 && (
+                                    <div className="text-[10px] text-[#666] mt-0.5">
+                                      Plus {fmtCurrency(extraMatByPart[part.id])} of extra materials set
+                                      against this part.
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           ))}
+
+                          {/* Paint on surfaces that are in no part. It is in the
+                              quote's materials figure and in nobody's price. */}
+                          {partPaint.unassigned.length > 0 && (
+                            <div className="border border-[#fbbf24] bg-[#fffbeb] rounded-lg p-2 mb-1.5">
+                              <div className="text-[10px] font-semibold text-[#92400e] mb-0.5">
+                                {fmtCurrency(partPaintTotal(partPaint.unassigned))} of paint is on surfaces
+                                in no part, so no part is charging for it
+                              </div>
+                              <div className="text-[10px] text-[#92400e]">
+                                {partPaint.unassigned.map(paintLine).join(' · ')}
+                              </div>
+                            </div>
+                          )}
 
                           {/* Which part each step's labour belongs to.
                               Only in process mode: in quantity mode the labour
