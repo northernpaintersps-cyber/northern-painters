@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { toNum, normaliseLineItems } from './utils'
-import { incOf, exToGST } from '@/lib/utils'
+import { restoredAmountFields } from '@/lib/derive'
 
 // ── Sanitisers ────────────────────────────────────────────────
 function toDate(v: any): string | null {
@@ -151,22 +151,35 @@ function mapCost(c: any, userId: string, _src: string) {
   }
 }
 
-function mapInvoice(inv: any, userId: string, idx: number) {
+/**
+ * One invoice from a backup.
+ *
+ * `cashJobIds` is the ids of the jobs in the SAME backup that are marked
+ * Cash. A V16 backup often stores only the ex-GST figure, and the fallback
+ * here used to add 10% to it regardless — so restoring a backup wrote a
+ * GST-inclusive total onto a cash job's invoice, which is the stored figure
+ * sixty-odd read sites then believed. The jobs are mapped before the invoices
+ * for exactly this reason.
+ */
+function mapInvoice(inv: any, userId: string, idx: number, cashJobIds?: Set<string>) {
   const ex = toNum(inv.agreedExGST ?? inv.agreed_ex_gst) ?? 0
+  const jobId = inv.jobId ?? inv.job_id ?? null
+  // The invoice's own flag, or its job in this backup being cash.
+  const noGst = inv?.extra?.off_books === true
+    || (!!jobId && !!cashJobIds && cashJobIds.has(String(jobId)))
   // invNo may be "Cash" (duplicate), so append index to guarantee uniqueness
   const rawId = String(inv.invNo ?? inv.id ?? `inv-${idx}`)
   const id = rawId === 'Cash' ? `Cash-${inv.jobId ?? ''}-${idx}` : rawId
   return {
     id,
     user_id: userId,
-    job_id: inv.jobId ?? inv.job_id ?? null,
+    job_id: jobId,
     client: inv.client ?? null,
     date: toDate(inv.date),
     date_paid: toDate(inv.datePaid ?? inv.date_paid),
     due_date: toDate(inv.dueDate ?? inv.due_date),
-    agreed_ex_gst: ex,
-    gst: toNum(inv.gst) ?? exToGST(ex),
-    total_inc_gst: toNum(inv.incGST ?? inv.total_inc_gst) ?? incOf(ex),
+    ...restoredAmountFields(
+      ex, noGst, toNum(inv.gst), toNum(inv.incGST ?? inv.total_inc_gst)),
     deposit: toNum(inv.deposit),
     deposit_date: toDate(inv.depositDate ?? inv.deposit_date),
     notes: inv.desc ?? inv.notes ?? null,
@@ -416,7 +429,14 @@ export async function importBackup(json: any, userId: string, onProgress?: (msg:
   // ── Invoices ──────────────────────────────────────────────
   const rawInvoices = getArr(json, 'invoices', 'INVOICES')
   onProgress?.(`Importing ${rawInvoices.length} invoices…`)
-  const mappedInvoices = rawInvoices.map((inv: any, i: number) => mapInvoice(inv, userId, i))
+  // Built from the jobs mapped above, so an invoice knows whether its job is
+  // cash without a second read.
+  const cashJobIds = new Set(
+    mappedJobs.filter(j => String(j.on_books ?? '').trim().toLowerCase() === 'cash')
+      .map(j => String(j.id)),
+  )
+  const mappedInvoices = rawInvoices.map(
+    (inv: any, i: number) => mapInvoice(inv, userId, i, cashJobIds))
   const r6 = await batchUpsert('np_invoices', mappedInvoices)
   report.invoices = r6.count; allErrors.push(...r6.errors)
 

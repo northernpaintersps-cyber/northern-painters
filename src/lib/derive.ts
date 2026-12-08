@@ -51,6 +51,34 @@ export function amountFields(ex: number, job?: Row | null): {
   }
 }
 
+/**
+ * The stored trio for an invoice coming back from a backup.
+ *
+ * Different from amountFields in one way that matters: a figure actually
+ * written in the backup WINS. A restore records what was there, so a stored
+ * total is kept even where this would have derived another — only a missing
+ * figure is worked out.
+ *
+ * `noGst` is the invoice's own off-books flag, or its job in the same backup
+ * being marked Cash. The fallback used to add 10% regardless, so restoring a
+ * backup re-created exactly the rows that docs/cash-invoice-gst-repair.sql
+ * exists to clean up.
+ *
+ * Lives here rather than in importData so it can be run without Supabase,
+ * and so it sits next to amountFields, which it has to agree with.
+ */
+export function restoredAmountFields(
+  ex: number, noGst: boolean,
+  storedGst?: number | null, storedTotal?: number | null,
+): { agreed_ex_gst: number; gst: number; total_inc_gst: number } {
+  const derived = amountFields(ex, noGst ? { on_books: 'Cash' } : null)
+  return {
+    agreed_ex_gst: ex,
+    gst: storedGst ?? derived.gst,
+    total_inc_gst: storedTotal ?? derived.total_inc_gst,
+  }
+}
+
 /** The next receipt number, R-0001 upwards. From Receipts. */
 export function nextReceiptNo(existing: Row[]): string {
   const nums = existing

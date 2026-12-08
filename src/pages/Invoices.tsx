@@ -378,15 +378,13 @@ export default function Invoices() {
     const pre = takeHandoff<any>('np_prefill_invoice')
     if (!pre) return
     const job = jobs.find(j => j.id === pre.job_id)
-    const rate = jobGstRate(job)
     const ex = Number(pre.depositExGST) || 0
     openNew({
       job_id: pre.job_id, client: pre.client, date: pre.date, notes: pre.notes,
-      ...(ex ? {
-        agreed_ex_gst: ex,
-        gst: +(ex * rate).toFixed(2),
-        total_inc_gst: +(ex * (1 + rate)).toFixed(2),
-      } : {}),
+      // Through amountFields like every other write of this trio. It used to
+      // rebuild the same three lines here from a local rate, which is one
+      // more place for the cash-job rule to be got wrong later.
+      ...(ex ? amountFieldsFor(ex, job) : {}),
       ...(pre.bookingDeposit ? { extra: { booking_deposit: true } } : {}),
     }, Array.isArray(pre.pick) && pre.pick.length
       // Sent from the job's own page with the unbilled lines already chosen,
