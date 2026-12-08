@@ -1,5 +1,15 @@
+# The tests run before the build, so a deploy cannot carry a failing suite.
+#
+# `npm test` bundles each suite with esbuild and runs it under node; a suite
+# that will not build is a failure, not a skip. If anything fails the deploy
+# fails with it and Netlify keeps serving the last good version, which is the
+# point: pushing to main IS the deploy here, so the build is the only place
+# left to stop a broken push.
+#
+# This includes tests/dryguardcheck.ts, so a duplicated Card or a ratchet left
+# above its real count also stops the deploy.
 [build]
-  command = "npm run build"
+  command = "npm test && npm run build"
   publish = "dist"
 
 [[redirects]]
