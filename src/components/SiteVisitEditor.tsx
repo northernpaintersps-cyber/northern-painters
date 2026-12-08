@@ -15,6 +15,7 @@ import { isPdf, isVideo, kindOfFile, mediaProblem, type MediaKind } from '@/lib/
 import { useDictation, appendPhrase } from '@/lib/useDictation'
 import { sortPhotoNotes } from '@/lib/ai'
 import { useBusinessSettings } from '@/pages/SettingsPage'
+import { SURFACE, CT_BASE, TOOL_BTN } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -51,10 +52,9 @@ export type SVState = {
 
 const JOB_TYPES = ['Interior repaint', 'Exterior repaint', 'Full repaint', 'New build - exterior', 'New build - interior', 'Hourly rate', 'Limewash / specialty', 'Other']
 
-const CARD = 'bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5'
-const CT = 'text-[13px] font-bold'
+const CARD = `${SURFACE} p-4 mb-3.5`
+
 const INP = 'w-full px-2 py-1.5 text-[13px] bg-white border border-black/20 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500'
-const BTN = 'flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] bg-white border border-black/20 rounded-lg hover:bg-[#f5f4f0]'
 const BTN_P = 'flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] bg-blue-600 hover:bg-blue-700 text-white rounded-lg'
 const BTN_STOP = 'flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] bg-[#dc2626] hover:bg-[#b91c1c] text-white rounded-lg'
 
@@ -176,8 +176,8 @@ function Sketch({ value, onChange }: { value: string | null; onChange: (v: strin
           </select>
         </div>
         <div className="flex gap-1.5">
-          <button onClick={undo} className={BTN}><Undo2 size={12} /> Undo</button>
-          <button onClick={clear} className={`${BTN} text-[#c0392b]`}><Trash2 size={12} /> Clear</button>
+          <button onClick={undo} className={TOOL_BTN}><Undo2 size={12} /> Undo</button>
+          <button onClick={clear} className={`${TOOL_BTN} text-[#c0392b]`}><Trash2 size={12} /> Clear</button>
         </div>
       </div>
       <canvas ref={ref} width={600} height={375}
@@ -372,11 +372,11 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
       {/* Sticky header */}
       <div className="bg-white border-b-2 border-black/[0.12] px-4 py-3 flex justify-between items-center sticky top-0 z-10 flex-wrap gap-2">
         <div className="flex items-center gap-3">
-          <button onClick={onClose} className={BTN}><ArrowLeft size={13} /> Back</button>
+          <button onClick={onClose} className={TOOL_BTN}><ArrowLeft size={13} /> Back</button>
           <h2 className="text-base font-semibold m-0">{isNew ? 'New Site Visit' : (sv.client || 'Site Visit')}</h2>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <button onClick={() => onSave(sv, false)} className={BTN}><Save size={13} /> Save Draft</button>
+          <button onClick={() => onSave(sv, false)} className={TOOL_BTN}><Save size={13} /> Save Draft</button>
           <button onClick={() => onSave(sv, true)} className={BTN_P}><Check size={13} /> Complete &amp; Link to Job</button>
         </div>
       </div>
@@ -384,7 +384,7 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
       <div className="max-w-[900px] mx-auto p-4">
         {/* Visit details */}
         <div className={CARD}>
-          <div className={`${CT} mb-2.5`}>Visit details</div>
+          <div className={`${CT_BASE} mb-2.5`}>Visit details</div>
           <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))' }}>
             <div>
               <label className="block text-xs font-medium text-gray-500 mb-1">Date</label>
@@ -420,7 +420,7 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
         {/* Voice notes */}
         <div className={CARD}>
           <div className="flex justify-between items-center mb-2.5 gap-2 flex-wrap">
-            <div className={CT}>Voice notes</div>
+            <div className={CT_BASE}>Voice notes</div>
             <button onClick={record} className={dict.listening && dictTarget === 'notes' ? BTN_STOP : BTN_P}>
               <Mic size={13} /> {dict.listening && dictTarget === 'notes' ? 'Stop' : 'Record voice note'}
             </button>
@@ -472,7 +472,7 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
 
         {/* Areas */}
         <div className={CARD}>
-          <div className={`${CT} mb-3`}>Areas / Rooms</div>
+          <div className={`${CT_BASE} mb-3`}>Areas / Rooms</div>
           {sv.areas.map(a => {
             const hasD = a.l && a.w && a.h
             const wallSqm = hasD ? Math.round(2 * (a.l + a.w) * a.h * 10) / 10 : 0
@@ -534,23 +534,23 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
         {/* Photos */}
         <div className={CARD}>
           <div className="flex justify-between items-center mb-3 gap-2 flex-wrap">
-            <div className={CT}>Photos</div>
+            <div className={CT_BASE}>Photos</div>
             <div className="flex gap-2">
               <button onClick={() => camRef.current?.click()} className={BTN_P}><Camera size={13} /> Take photo</button>
               <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden"
                 onChange={e => addPhotos(e, 'before')} />
               {/* Its own input, because an accept of both on one camera button
                   opens a picker that cannot record. */}
-              <button onClick={() => vidRef.current?.click()} className={BTN}><Video size={13} /> Record video</button>
+              <button onClick={() => vidRef.current?.click()} className={TOOL_BTN}><Video size={13} /> Record video</button>
               <input ref={vidRef} type="file" accept="video/*" capture="environment" className="hidden"
                 onChange={e => addPhotos(e, 'reference')} />
-              <button onClick={() => upRef.current?.click()} className={BTN}><Upload size={13} /> Gallery</button>
+              <button onClick={() => upRef.current?.click()} className={TOOL_BTN}><Upload size={13} /> Gallery</button>
               <input ref={upRef} type="file" accept="image/*,video/*,application/pdf" multiple className="hidden"
                 onChange={e => addPhotos(e, 'reference')} />
               {/* Unfiltered, so Android opens the document picker that lists
                   Google Drive as a provider instead of the gallery-only photo
                   picker. addPhotos turns away anything that is not an image. */}
-              <button onClick={() => driveRef.current?.click()} className={BTN}
+              <button onClick={() => driveRef.current?.click()} className={TOOL_BTN}
                 title="Opens the system file picker, where Google Drive and other cloud providers appear">
                 <HardDrive size={13} /> Drive / Files
               </button>
@@ -558,13 +558,13 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
                 onChange={e => addPhotos(e, 'reference')} />
               {/* Where Drive is set up, the Picker proper: searchable, and the
                   same on a laptop as on the phone. */}
-              <DrivePickerButton className={BTN}
+              <DrivePickerButton className={TOOL_BTN}
                 config={{ clientId: biz?.google_client_id, apiKey: biz?.google_api_key }}
                 onFiles={files => addPhotos({ target: { files, value: '' } } as any, 'reference')} />
               {/* One request for the lot: ten photos dictated on a walkthrough
                   should not be ten taps and ten calls. */}
               {sv.photos.some(p => (p.voice ?? '').trim()) && (
-                <button onClick={() => sortNotes()} disabled={!!sorting} className={BTN}>
+                <button onClick={() => sortNotes()} disabled={!!sorting} className={TOOL_BTN}>
                   <Sparkles size={13} /> {sorting === 'all' ? 'Sorting…' : 'Sort all notes'}
                 </button>
               )}
@@ -672,7 +672,7 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
         {/* Substrates & elements */}
         <div className={CARD}>
           <div className="flex justify-between items-center mb-3 gap-2 flex-wrap">
-            <div className={CT}>Substrates &amp; Elements</div>
+            <div className={CT_BASE}>Substrates &amp; Elements</div>
             <span className="text-[11px] text-[#666]">Tick what's included · pick a type or enter your own · enter qty/area</span>
           </div>
           <SubstratePicker value={sv.substrates} onChange={substrates => patch({ substrates })} />
@@ -681,7 +681,7 @@ export default function SiteVisitEditor({ initial, jobs, visitId, userId, isNew,
         {/* Sketch */}
         <div className={CARD}>
           <div className="flex justify-between items-center mb-3 gap-2 flex-wrap">
-            <div className={CT}>Sketch / Floor Plan</div>
+            <div className={CT_BASE}>Sketch / Floor Plan</div>
             <span className="text-[11px] text-[#666]">Draw a rough plan or mark up areas</span>
           </div>
           <Sketch value={sv.sketch} onChange={v => patch({ sketch: v })} />

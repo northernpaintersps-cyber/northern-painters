@@ -8,6 +8,7 @@ import {
   FileText, Image as ImageIcon, X, Loader2, Check, Ruler,
 } from 'lucide-react'
 import { paintedArea } from '@/lib/substrates'
+import { SURFACE } from '@/components/ui/Card'
 
 // ── V16 constants ────────────────────────────────────────────
 // Was a second, disagreeing copy of the girth allowances — architraves at
@@ -349,7 +350,7 @@ export default function PaintCalc() {
         {/* Substrates */}
         <div>
           {/* AI document extractor */}
-          <div className="bg-white border border-black/[0.12] rounded-xl p-3.5 mb-3">
+          <div className={`${SURFACE} p-3.5 mb-3`}>
             <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
               <div className="text-[13px] font-bold flex items-center gap-1.5">
                 <Sparkles size={14} className="text-[#7c3aed]" /> Extract quantities from drawings
@@ -627,7 +628,7 @@ export default function PaintCalc() {
         </div>
 
         {/* Results */}
-        <div className="bg-white border border-black/[0.12] rounded-xl p-3.5 sticky top-4">
+        <div className={`${SURFACE} p-3.5 sticky top-4`}>
           <div className="flex justify-between items-center mb-2">
             <div className="text-[13px] font-bold">Materials required</div>
             <div className="font-mono text-base font-bold text-[#1a6b3c]">

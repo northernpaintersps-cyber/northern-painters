@@ -22,6 +22,7 @@ import JobPicker from '@/components/JobPicker'
 import {
   Upload, Loader2, Check, X, AlertTriangle, FileWarning, Trash2, CircleCheck,
 } from 'lucide-react'
+import { SURFACE, PLAIN_BTN } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -98,10 +99,10 @@ export default function MaterialIntakePanel({ jobs, materials, labour, apiKey, o
   const reject = (key: string) =>
     setRows(rs => rs.map(r => (r.key === key ? { ...r, status: 'rejected' } : r)))
 
-  const BTN = 'px-2.5 py-1.5 text-[13px] bg-white border border-black/20 rounded-lg hover:bg-[#f5f4f0] disabled:opacity-40 disabled:cursor-not-allowed'
+  const BTN = `${PLAIN_BTN} disabled:opacity-40 disabled:cursor-not-allowed`
 
   return (
-    <div className="bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5">
+    <div className={`${SURFACE} p-4 mb-3.5`}>
       <div className="flex items-center justify-between flex-wrap gap-2 mb-1">
         <div className="text-[13px] font-bold flex items-center gap-1.5">
           <Upload size={14} /> Import invoices

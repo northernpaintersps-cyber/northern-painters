@@ -12,6 +12,7 @@ import {
   Camera, MapPin, Paperclip, Download,
 } from 'lucide-react'
 import { invalidateTable } from '../lib/queryKeys'
+import { SURFACE } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -203,7 +204,7 @@ export default function Enquiries() {
         </button>
       </div>
 
-      <div className="bg-white border border-black/[0.12] rounded-xl overflow-hidden">
+      <div className={`${SURFACE} overflow-hidden`}>
         <div className="overflow-auto max-h-[70vh]">
           <table className="w-full border-collapse text-[12.5px]">
             <thead>

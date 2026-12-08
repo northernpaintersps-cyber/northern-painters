@@ -44,6 +44,7 @@ import {
   Loader2, ArrowLeft, Edit2, FileText, Plus, Clock, Package, Users,
   CalendarDays, Receipt, Camera, AlertTriangle, Check,
 } from 'lucide-react'
+import { SURFACE } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -65,12 +66,19 @@ function useTable(table: string) {
   })
 }
 
-function Card({ title, right, children, className = '' }: {
+/**
+ * A panel with a heading and an optional control on the right.
+ *
+ * Named for what it is rather than Card, which is the plain padded box in
+ * ui/Card. Two components with one name in one app is how you end up reading
+ * the wrong one's props.
+ */
+function Panel({ title, right, children, className = '' }: {
   title?: React.ReactNode; right?: React.ReactNode
   children: React.ReactNode; className?: string
 }) {
   return (
-    <div className={`bg-white border border-black/[0.12] rounded-xl ${className}`}>
+    <div className={`${SURFACE} ${className}`}>
       {title && (
         <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-black/[0.08]">
           <div className="text-[13px] font-bold text-gray-900 flex items-center gap-1.5">{title}</div>
@@ -174,7 +182,7 @@ export default function JobDashboard() {
       <button onClick={() => nav('/jobs')} className="flex items-center gap-1.5 text-[13px] text-[#666] hover:text-gray-900 mb-3">
         <ArrowLeft size={14} /> All jobs
       </button>
-      <div className="bg-white border border-black/[0.12] rounded-xl py-10 text-center text-[#666]">
+      <div className={`${SURFACE} py-10 text-center text-[#666]`}>
         No job with the id <b>{id}</b>.
       </div>
     </div>
@@ -256,7 +264,7 @@ export default function JobDashboard() {
 
       {/* ── Money in · money out · what is left ──────────── */}
       <div className="grid gap-2.5 mb-3.5 lg:grid-cols-3">
-        <Card title={<><span className="w-2 h-2 rounded-full" style={{ background: CHARGE }} /> Money in — the client</>}>
+        <Panel title={<><span className="w-2 h-2 rounded-full" style={{ background: CHARGE }} /> Money in — the client</>}>
           <Figure strong label={b.basis === 'fixed' ? 'Agreed price' : 'Billable to date'}
             value={fmtCurrency(b.billableToDateExGST)} tone={CHARGE} sub={gstNote}
             help={b.basis === 'fixed'
@@ -283,9 +291,9 @@ export default function JobDashboard() {
             <div className="h-1" />
             <Bar pct={b.paidPct} colour={GOOD} />
           </div>
-        </Card>
+        </Panel>
 
-        <Card title={<><span className="w-2 h-2 rounded-full" style={{ background: COST }} /> Money out — what it cost you</>}>
+        <Panel title={<><span className="w-2 h-2 rounded-full" style={{ background: COST }} /> Money out — what it cost you</>}>
           <Figure label="Labour" value={fmtCurrency(labourCost)} tone={COST}
             sub={`${jobLabour.length} ${jobLabour.length === 1 ? 'entry' : 'entries'}`} />
           <Figure label="Materials" value={fmtCurrency(materialCost)} tone={COST}
@@ -305,9 +313,9 @@ export default function JobDashboard() {
               <Bar pct={(hours.used ?? 0) * 100} colour={hoursColour(hours)} />
             </div>
           )}
-        </Card>
+        </Panel>
 
-        <Card title="Where that leaves it">
+        <Panel title="Where that leaves it">
           <Figure strong label="Gross profit" value={fmtCurrency(b.billableToDateExGST - totalCost)}
             tone={b.billableToDateExGST - totalCost >= 0 ? GOOD : BAD}
             help={<>What the job is worth less what it has cost so far.
@@ -340,11 +348,11 @@ export default function JobDashboard() {
               {unbilledSummary(b)}
             </div>
           )}
-        </Card>
+        </Panel>
       </div>
 
       {/* ── Every logged line, and whether it has been billed ── */}
-      <Card className="mb-3.5"
+      <Panel className="mb-3.5"
         title={<><Clock size={13} /> Logged work — what is billed and what is not</>}
         right={
           <label className="flex items-center gap-1.5 text-[11px] text-[#666] cursor-pointer">
@@ -437,21 +445,21 @@ export default function JobDashboard() {
           {b.basis === 'fixed' && <> On a fixed-price job the charge column is what those hours
             would be worth billed out — the client pays the agreed price regardless.</>}
         </div>
-      </Card>
+      </Panel>
 
       {/* ── The same work, as the client may see it ───────── */}
-      <Card className="mb-3.5"
+      <Panel className="mb-3.5"
         title={<><FileText size={13} /> Breakdown for the client</>}>
         <ClientBreakdownPanel
           lines={lines} labour={jobLabour} materials={jobMaterials}
           job={job} gstRate={jobGstRate(job)} biz={biz}
           fixedPrice={b.basis === 'fixed'}
           agreedExGST={b.basis === 'fixed' ? b.contractExGST : undefined} />
-      </Card>
+      </Panel>
 
       {/* ── The rest of it ──────────────────────────────── */}
       <div className="grid gap-2.5 lg:grid-cols-2">
-        <Card title={<><Receipt size={13} /> Invoices</>}>
+        <Panel title={<><Receipt size={13} /> Invoices</>}>
           {jobInvoices.length === 0 ? <Empty>No invoices raised on this job.</Empty> : (
             <div className="flex flex-col gap-1">
               {jobInvoices.map(i => (
@@ -476,9 +484,9 @@ export default function JobDashboard() {
               {fmtCurrency(jobReceipts.reduce((s, r) => s + (Number(r.total_inc_gst) || 0), 0))}
             </div>
           )}
-        </Card>
+        </Panel>
 
-        <Card title={<><Package size={13} /> Payment schedule and add-ons</>}>
+        <Panel title={<><Package size={13} /> Payment schedule and add-ons</>}>
           {milestones.length === 0 ? <Empty>No payment schedule on this job.</Empty> : (
             <div className="flex flex-col gap-1 mb-2">
               {b.milestones.map(m => (
@@ -533,9 +541,9 @@ export default function JobDashboard() {
               <Plus size={11} /> Add or change an add-on
             </button>
           )}
-        </Card>
+        </Panel>
 
-        <Card title={<><CalendarDays size={13} /> Schedule and crew</>}>
+        <Panel title={<><CalendarDays size={13} /> Schedule and crew</>}>
           <Figure label="Starts" value={fmtDate(job.sched_start) || 'not set'} />
           <Figure label="Days on site" value={dates.length ? String(dates.length) : (job.est_days ? `${job.est_days} est.` : '—')} />
           {dates.length > 0 && (
@@ -561,9 +569,9 @@ export default function JobDashboard() {
               scheduled day is worth watching on the calendar.
             </div>
           )}
-        </Card>
+        </Panel>
 
-        <Card title={<><Camera size={13} /> Hours by phase, and site visits</>}>
+        <Panel title={<><Camera size={13} /> Hours by phase, and site visits</>}>
           {phases && Object.keys(phases.byPhase).length > 0 ? (
             <div className="flex flex-col gap-0.5 mb-2">
               {Object.entries(phases.byPhase).sort((a, b) => b[1] - a[1]).map(([name, hrs]) => (
@@ -592,7 +600,7 @@ export default function JobDashboard() {
                 </Link>
               : 'No site visits recorded.'}
           </div>
-        </Card>
+        </Panel>
       </div>
 
       <div className="flex gap-2 flex-wrap mt-3.5">

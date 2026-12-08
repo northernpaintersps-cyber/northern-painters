@@ -18,6 +18,7 @@ import {
   CalendarDays, BarChart3, CheckSquare, CalendarPlus,
 } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
+import { Surface as Card } from '@/components/ui/Card'
 
 // ── Local YYYY-MM-DD (no UTC shift) ──────────────────────────
 function localStr(d: Date) {
@@ -110,9 +111,6 @@ function Metric({ label, badge, value, valueColor, sub, borderColor, onClick, he
   )
 }
 
-function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <div className={`bg-white border border-black/[0.12] rounded-xl ${className}`}>{children}</div>
-}
 
 const pctW = (p: number | null) => Math.min((p ?? 0) * 100, 100).toFixed(1) + '%'
 const barClr = (pct: number | null, type: 'lab' | 'mat' | 'tot') => {

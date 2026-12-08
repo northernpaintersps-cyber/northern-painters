@@ -161,8 +161,18 @@ function useSaveSettings() {
   })
 }
 
-// ── Field helpers ─────────────────────────────────────────────
-function Field({ label, value, onChange, type = 'text', placeholder = '' }: {
+// ── SettingField helpers ─────────────────────────────────────────────
+/**
+ * The settings page's own labelled input.
+ *
+ * Not ui/Field's `Input`, and deliberately: it is filled grey rather than
+ * white, and it takes the value as a string rather than an event. Merging the
+ * two would mean either changing how every settings field looks or carrying a
+ * variant flag through the shared component, and these two controls do not
+ * change for the same reason. So it keeps its own name, which is the part
+ * that was wrong — three different things were all called Field.
+ */
+function SettingField({ label, value, onChange, type = 'text', placeholder = '' }: {
   label: string; value: string | number; onChange: (v: string) => void; type?: string; placeholder?: string
 }) {
   return (
@@ -394,17 +404,17 @@ export default function SettingsPage() {
         <div className="space-y-4">
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Company</p>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-            <Field label="Company name" value={biz.company_name} onChange={set('company_name')} />
-            <Field label="Owner name (signature on receipts)" value={biz.owner_name} onChange={set('owner_name')} />
-            <Field label="ABN" value={biz.abn} onChange={set('abn')} placeholder="12 345 678 901" />
-            <Field label="Licence number" value={biz.licence} onChange={set('licence')} placeholder="NSW Fair Trading" />
+            <SettingField label="Company name" value={biz.company_name} onChange={set('company_name')} />
+            <SettingField label="Owner name (signature on receipts)" value={biz.owner_name} onChange={set('owner_name')} />
+            <SettingField label="ABN" value={biz.abn} onChange={set('abn')} placeholder="12 345 678 901" />
+            <SettingField label="Licence number" value={biz.licence} onChange={set('licence')} placeholder="NSW Fair Trading" />
           </div>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-            <Field label="Phone" value={biz.phone} onChange={set('phone')} type="tel" />
-            <Field label="Email" value={biz.email} onChange={set('email')} type="email" />
-            <Field label="Website" value={biz.website} onChange={set('website')} placeholder="www.example.com.au" />
+            <SettingField label="Phone" value={biz.phone} onChange={set('phone')} type="tel" />
+            <SettingField label="Email" value={biz.email} onChange={set('email')} type="email" />
+            <SettingField label="Website" value={biz.website} onChange={set('website')} placeholder="www.example.com.au" />
           </div>
-          <Field label="Address" value={biz.address} onChange={set('address')} placeholder="123 Street, City NSW 2000" />
+          <SettingField label="Address" value={biz.address} onChange={set('address')} placeholder="123 Street, City NSW 2000" />
           <WeatherLocationField biz={biz} placeholder={biz.address || 'Lismore NSW'}
             setBiz={patch => setBiz(p => ({ ...p, ...patch }))} />
         </div>
@@ -412,32 +422,32 @@ export default function SettingsPage() {
         <div className="space-y-3 pt-2 border-t border-gray-200">
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Bank account (for invoices)</p>
           <div className="grid grid-cols-3 gap-3">
-            <Field label="BSB" value={biz.bsb} onChange={set('bsb')} placeholder="067-873" />
-            <Field label="Account number" value={biz.account_no} onChange={set('account_no')} placeholder="2252 1951" />
-            <Field label="Account name" value={biz.account_name} onChange={set('account_name')} />
+            <SettingField label="BSB" value={biz.bsb} onChange={set('bsb')} placeholder="067-873" />
+            <SettingField label="Account number" value={biz.account_no} onChange={set('account_no')} placeholder="2252 1951" />
+            <SettingField label="Account name" value={biz.account_name} onChange={set('account_name')} />
           </div>
         </div>
 
         <div className="space-y-3 pt-2 border-t border-gray-200">
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Defaults</p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <Field label="Default labour rate ($/hr)" value={biz.default_labour_rate} onChange={set('default_labour_rate')} type="number" />
-            <Field label="Default markup %" value={biz.default_markup_pct} onChange={set('default_markup_pct')} type="number" />
-            <Field label="Quote valid (days)" value={biz.quote_valid_days} onChange={set('quote_valid_days')} type="number" />
-            <Field label="Booking deposit %" value={biz.deposit_pct} onChange={set('deposit_pct')} type="number" />
-            <Field label="Invoice terms (days)" value={biz.invoice_terms} onChange={set('invoice_terms')} />
+            <SettingField label="Default labour rate ($/hr)" value={biz.default_labour_rate} onChange={set('default_labour_rate')} type="number" />
+            <SettingField label="Default markup %" value={biz.default_markup_pct} onChange={set('default_markup_pct')} type="number" />
+            <SettingField label="Quote valid (days)" value={biz.quote_valid_days} onChange={set('quote_valid_days')} type="number" />
+            <SettingField label="Booking deposit %" value={biz.deposit_pct} onChange={set('deposit_pct')} type="number" />
+            <SettingField label="Invoice terms (days)" value={biz.invoice_terms} onChange={set('invoice_terms')} />
           </div>
         </div>
 
         <div className="space-y-3 pt-2 border-t border-gray-200">
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Labour rates</p>
           <div className="grid grid-cols-3 md:grid-cols-6 gap-3">
-            <Field label="Standard ($/hr)" value={biz.rates.standard} onChange={setRate('standard')} type="number" />
-            <Field label="Lead hand ($/hr)" value={biz.rates.lead} onChange={setRate('lead')} type="number" />
-            <Field label="Sub ($/hr)" value={biz.rates.sub} onChange={setRate('sub')} type="number" />
-            <Field label="Overhead % (on quote subtotal)" value={biz.rates.overhead} onChange={setRate('overhead')} type="number" />
-            <Field label="Charge rate ($/hr)" value={biz.rates.charge_rate} onChange={setRate('charge_rate')} type="number" />
-            <Field label="Hours per day" value={biz.rates.hpd} onChange={setRate('hpd')} type="number" />
+            <SettingField label="Standard ($/hr)" value={biz.rates.standard} onChange={setRate('standard')} type="number" />
+            <SettingField label="Lead hand ($/hr)" value={biz.rates.lead} onChange={setRate('lead')} type="number" />
+            <SettingField label="Sub ($/hr)" value={biz.rates.sub} onChange={setRate('sub')} type="number" />
+            <SettingField label="Overhead % (on quote subtotal)" value={biz.rates.overhead} onChange={setRate('overhead')} type="number" />
+            <SettingField label="Charge rate ($/hr)" value={biz.rates.charge_rate} onChange={setRate('charge_rate')} type="number" />
+            <SettingField label="Hours per day" value={biz.rates.hpd} onChange={setRate('hpd')} type="number" />
           </div>
         </div>
 
@@ -566,8 +576,8 @@ export default function SettingsPage() {
 
         {newProduct && (
           <div className="bg-gray-50/60 rounded-lg p-3 grid grid-cols-2 md:grid-cols-4 gap-2 border border-blue-500/30">
-            <Field label="Product name" value={newProduct.product ?? ''} onChange={v => setNewProduct(p => ({ ...p, product: v }))} />
-            <Field label="Use / surface" value={newProduct.use ?? ''} onChange={v => setNewProduct(p => ({ ...p, use: v }))} />
+            <SettingField label="Product name" value={newProduct.product ?? ''} onChange={v => setNewProduct(p => ({ ...p, product: v }))} />
+            <SettingField label="Use / surface" value={newProduct.use ?? ''} onChange={v => setNewProduct(p => ({ ...p, use: v }))} />
             <div className="flex flex-col gap-1">
               <label className="text-xs font-medium text-gray-500">Category</label>
               <select value={newProduct.cat ?? 'interior'} onChange={e => setNewProduct(p => ({ ...p, cat: e.target.value as any }))}
@@ -577,11 +587,11 @@ export default function SettingsPage() {
                 <option value="specialty">Specialty</option>
               </select>
             </div>
-            <Field label="Size" value={newProduct.size ?? ''} onChange={v => setNewProduct(p => ({ ...p, size: v }))} placeholder="15L" />
-            <Field label="Finish" value={newProduct.finish ?? ''} onChange={v => setNewProduct(p => ({ ...p, finish: v }))} />
-            <Field label="Coverage (m²/L)" value={newProduct.coverage ?? ''} onChange={v => setNewProduct(p => ({ ...p, coverage: v as any }))} type="number" />
-            <Field label="RRP ($)" value={newProduct.rrp ?? ''} onChange={v => setNewProduct(p => ({ ...p, rrp: v as any }))} type="number" />
-            <Field label="Your cost ($)" value={newProduct.yours ?? ''} onChange={v => setNewProduct(p => ({ ...p, yours: v as any }))} type="number" />
+            <SettingField label="Size" value={newProduct.size ?? ''} onChange={v => setNewProduct(p => ({ ...p, size: v }))} placeholder="15L" />
+            <SettingField label="Finish" value={newProduct.finish ?? ''} onChange={v => setNewProduct(p => ({ ...p, finish: v }))} />
+            <SettingField label="Coverage (m²/L)" value={newProduct.coverage ?? ''} onChange={v => setNewProduct(p => ({ ...p, coverage: v as any }))} type="number" />
+            <SettingField label="RRP ($)" value={newProduct.rrp ?? ''} onChange={v => setNewProduct(p => ({ ...p, rrp: v as any }))} type="number" />
+            <SettingField label="Your cost ($)" value={newProduct.yours ?? ''} onChange={v => setNewProduct(p => ({ ...p, yours: v as any }))} type="number" />
             <div className="col-span-2 md:col-span-4 flex gap-2 justify-end pt-1">
               <button onClick={() => setNewProduct(null)} className="text-xs px-3 py-1.5 rounded-lg bg-gray-200 text-gray-500 hover:text-gray-900">Cancel</button>
               <button onClick={saveProduct} className="text-xs px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-gray-900 font-semibold">Add</button>

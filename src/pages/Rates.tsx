@@ -16,6 +16,7 @@ import { SUBSTRATES } from '@/lib/substrates'
 import { Loader2, Info, TrendingUp } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import RateCardPanel from '@/components/RateCardPanel'
+import { CT, SURFACE } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -28,8 +29,7 @@ function useTable(table: string) {
   })
 }
 
-const CARD = 'bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5'
-const CT = 'text-[13px] font-bold mb-2.5'
+const CARD = `${SURFACE} p-4 mb-3.5`
 const TH = 'text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap'
 
 export default function Rates() {

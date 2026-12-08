@@ -15,6 +15,7 @@ import { photoDataUrls, photoNoteText, photoNoteLines } from '@/lib/photoStore'
 import { photosToScope } from '@/lib/ai'
 import { useBusinessSettings } from '@/pages/SettingsPage'
 import { SUB_BY_KEY, newSubLine } from '@/lib/substrates'
+import { SURFACE } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -295,14 +296,14 @@ export default function SiteVisits() {
       </div>
 
       {visits.length === 0 ? (
-        <div className="bg-white border border-black/[0.12] rounded-xl text-center py-10 text-[#666]">
+        <div className={`${SURFACE} text-center py-10 text-[#666]`}>
           <Camera size={40} className="mx-auto mb-3 opacity-30" />
           <div className="text-sm font-semibold mb-1.5">No site visits yet</div>
           <div className="text-xs">Tap New Site Visit to start capturing on your next quote visit</div>
         </div>
       ) : (
         <>
-          <div className="bg-white border border-black/[0.12] rounded-xl px-3.5 py-3 mb-2.5">
+          <div className={`${SURFACE} px-3.5 py-3 mb-2.5`}>
             <div className="flex gap-2 flex-wrap items-center">
               <input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 Search client, address…"
                 className="flex-[2] min-w-[160px] px-2.5 py-2 text-[13px] bg-white border border-black/20 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500" />
@@ -325,7 +326,7 @@ export default function SiteVisits() {
             </div>
           </div>
 
-          <div className="bg-white border border-black/[0.12] rounded-xl overflow-hidden">
+          <div className={`${SURFACE} overflow-hidden`}>
             <div className="overflow-auto max-h-[70vh]">
               <table className="w-full border-collapse text-[12.5px]">
                 <thead>
