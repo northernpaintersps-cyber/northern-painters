@@ -700,14 +700,19 @@ export default function QuotingTool() {
     [totals])
 
   /**
-   * What the quote counts as consumables. Once they are set per group, the
-   * sum of those IS the figure — one source of truth, which is also what
-   * keeps the groups summing to the quote total.
+   * What the quote counts as consumables.
+   *
+   * A figure typed against one part is that part's own, and the parts that
+   * said nothing share whatever of the quote's own total is left — the same
+   * rule hire and extra materials follow, so pinning one part's masking no
+   * longer takes every other part's consumables off the quote. Where the
+   * per-part figures come to more than the typed total, their sum is the
+   * figure: they are the more specific statement.
    */
   const consIndividual = Object.keys(consByPart).length > 0
-  const consEffective = consIndividual
-    ? Math.round(splitParts.reduce((t, d) => t + (consByPart[d.id] ?? 0), 0) * 100) / 100
-    : consTotal
+  const consOwn = Math.round(splitParts
+    .reduce((t, d) => t + (consByPart[d.id] ?? 0), 0) * 100) / 100
+  const consEffective = consIndividual ? Math.max(consTotal, consOwn) : consTotal
 
   /** Rows tagged with a group, totalled per group. Untagged rows stay shared. */
   const sumByPart = (rows: Array<{ cost: number; part?: string }>) => {
@@ -971,6 +976,30 @@ export default function QuotingTool() {
     const loose = rows.filter(r => !r.part || !live.some(x => x.id === r.part))
     if (loose.length) out.push({ key: 'shared', label: 'Shared across the parts', rows: loose })
     return out.filter(g => g.rows.length)
+  }
+
+  /**
+   * Hire and extra materials as one list, so a part card can pin either.
+   *
+   * Both already carried a part dropdown down in section 6, which is the
+   * wrong place to be standing when you are looking at what a part costs:
+   * the scaffold belongs to the exterior, and that is a decision you make
+   * while reading the exterior's price, not while typing the hire in.
+   */
+  type PinRow = { id: string; name: string; cost: number; part?: string; kind: 'equip' | 'mat' }
+  const pinnable: PinRow[] = useMemo(() => [
+    ...equip.map(e => ({ ...e, kind: 'equip' as const })),
+    ...extraMats.map(m => ({ ...m, kind: 'mat' as const })),
+  ].filter(r => (r.name ?? '').trim() || (r.cost || 0) > 0), [equip, extraMats])
+
+  const pinLabel = (r: PinRow) =>
+    (r.name ?? '').trim() || (r.kind === 'equip' ? 'Unnamed hire' : 'Unnamed material')
+
+  /** Move one row onto a part, or back to being shared across them. */
+  const setRowPart = (r: PinRow, part?: string) => {
+    const edit = <T extends { id: string; part?: string }>(x: T[]) =>
+      x.map(y => (y.id === r.id ? { ...y, part } : y))
+    if (r.kind === 'equip') setEquip(edit); else setExtraMats(edit)
   }
 
   /**
@@ -3293,10 +3322,59 @@ export default function QuotingTool() {
                                       ))}
                                     </select>
                                   )}
-                                  {(extraMatByPart[part.id] ?? 0) > 0 && (
+                                </div>
+                              )}
+
+                              {/* Hire and extra materials. A scaffold is the
+                                  exterior's whether or not it touched a
+                                  surface, so it is pinned by hand or shared
+                                  across the parts by cost — there is no
+                                  surface to work it out from. */}
+                              {pinnable.length > 0 && (
+                                <div className="mt-1.5 border-t border-black/[0.06] pt-1.5">
+                                  <div className="text-[10px] font-semibold text-[#666] uppercase tracking-wide mb-0.5">
+                                    Hire and extras on this part
+                                  </div>
+                                  <div className="flex flex-col gap-0.5">
+                                    {pinnable.filter(r => r.part === part.id).map(r => (
+                                      <div key={r.kind + r.id} className="flex items-baseline gap-2 text-[10px]">
+                                        <span className="flex-1 text-[#333]">
+                                          {pinLabel(r)}
+                                          <button
+                                            title="Share this across every part instead"
+                                            onClick={() => setRowPart(r, undefined)}
+                                            className="ml-1 px-1 rounded bg-[#eef5ff] text-[#1e40af] hover:bg-[#dbeafe]">
+                                            all of it ×
+                                          </button>
+                                        </span>
+                                        <span className="tabular-nums text-[#666]">{fmtCurrency(r.cost || 0)}</span>
+                                      </div>
+                                    ))}
+                                    {!pinnable.some(r => r.part === part.id) && (
+                                      <div className="text-[10px] text-[#666]">
+                                        Nothing of its own — hire and extras are shared across the parts by cost.
+                                      </div>
+                                    )}
+                                  </div>
+                                  {pinnable.some(r => r.part !== part.id) && (
+                                    <select value="" onChange={e => {
+                                      const hit = pinnable.find(r => r.kind + r.id === e.target.value)
+                                      if (hit) setRowPart(hit, part.id)
+                                    }}
+                                      className="mt-1 w-full px-1 py-0.5 text-[10px] border border-black/[0.15] rounded bg-white text-[#666]">
+                                      <option value="">Allocate hire or an extra to this part…</option>
+                                      {pinnable.filter(r => r.part !== part.id).map(r => (
+                                        <option key={r.kind + r.id} value={r.kind + r.id}>
+                                          {pinLabel(r)} — {fmtCurrency(r.cost || 0)}
+                                          {r.part ? ' (on another part)' : ''}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  )}
+                                  {(consByPart[part.id] ?? 0) > 0 && (
                                     <div className="text-[10px] text-[#666] mt-0.5">
-                                      Plus {fmtCurrency(extraMatByPart[part.id])} of extra materials set
-                                      against this part.
+                                      Plus {fmtCurrency(consByPart[part.id])} of consumables, set in the
+                                      box above.
                                     </div>
                                   )}
                                 </div>
@@ -3692,8 +3770,9 @@ export default function QuotingTool() {
               </div>
               {consIndividual && (
                 <div className="text-[11px] text-[#666] mt-1.5">
-                  Set per part in the split panel — this is their sum. Estimate again to
-                  re-seed it, or clear the per-part figures to go back to one number.
+                  Some parts carry their own figure, set in the split panel. Those are
+                  theirs; the rest share what is left of this number. Clear the per-part
+                  figures to go back to one number for the job.
                 </div>
               )}
             </Card>
