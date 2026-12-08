@@ -529,9 +529,20 @@ export const prepKey = (phaseId: string, itemId: string, scope = ''): string =>
 /** The scope prefix for a part's own prep levels. */
 export const partScope = (partId: string): string => `${partId}::`
 
-/** V16 loadWorkflowSteps() — prep items at their chosen level, then each phase. */
+/**
+ * V16 loadWorkflowSteps() — prep items at their chosen level, then each phase.
+ *
+ * `inScope` decides which surface phases belong in this quote; see
+ * lib/processScope, which is where the phase-to-substrate mapping lives. It
+ * defaults to keeping everything, so a caller that has no scope to apply —
+ * the list shown to the AI for a service that is not this quote's job type,
+ * for instance — gets the full programme as before. Prep items are never
+ * filtered: prep is work on the site, and its own level already answers
+ * whether it is in the quote.
+ */
 export function workflowStepNames(
   jobType: string, levels: Record<string, string>, scope = '',
+  inScope: (phaseId: string) => boolean = () => true,
 ): string[] {
   const wf = JOB_WORKFLOWS[jobType]
   if (!wf) return []
@@ -543,7 +554,7 @@ export function workflowStepNames(
         if (level === 'None') return
         out.push(`Prep — ${item.label} [${level}]`)
       })
-    } else {
+    } else if (inScope(ph.id)) {
       out.push(ph.name)
     }
   })

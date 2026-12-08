@@ -17,6 +17,7 @@ import {
   prepKey, partScope, workflowForPart, WORKFLOW_TYPES,
   BENCHMARKS, coverageFor, serviceFor, serviceGroups, UNDERCOAT_PRODUCTS, matchProduct,
 } from '@/lib/quoteData'
+import { scopedKeys, phaseInScope, inScopeSteps, tickedUnmeasured } from '@/lib/processScope'
 import {
   SUBSTRATES, SUB_BY_KEY, emptySubstrates, normaliseSubstrates,
   substrateLines as buildSubLines, substrateTotals, subTotal, newSubLine,
@@ -532,6 +533,10 @@ export default function QuotingTool() {
   // One definition, shared with the split, so the step cost shown in the
   // programme and the labour the split distributes cannot disagree.
   const stepCost = (p: Process) => stepLabour(p, avgRate, painters.length)
+  /** The surfaces in scope, for the process loader and the note beside it. */
+  const scopeNow = useMemo(() => scopedKeys(substrates), [substrates])
+  const unmeasured = useMemo(() => tickedUnmeasured(substrates), [substrates])
+
   const procHours = processes.reduce((s, p) => s + (p.hours || 0), 0)
   const procCost = processes.reduce((s, p) => s + stepCost(p), 0)
 
@@ -1262,21 +1267,38 @@ export default function QuotingTool() {
     )
   }
 
-  /** V16 loadWorkflowSteps() — replaces the step list from the template. */
+  /**
+   * V16 loadWorkflowSteps() — replaces the step list from the template, keeping
+   * only the phases this quote's surfaces call for.
+   *
+   * Before measuring anything the whole programme loads, unfiltered: an empty
+   * scope means "nothing has been measured yet", not "nothing is in the job",
+   * and a button that produced two rows out of fourteen would read as broken.
+   */
   function loadWorkflow() {
+    const scope = scopedKeys(substrates)
+    /** A part's own surfaces, so its programme is filtered by its own scope. */
+    const keepFor = (keys: string[] | undefined) => {
+      if (!scope.size) return undefined
+      const mine = keys ? new Set(keys.filter(k => scope.has(k))) : scope
+      return (id: string) => phaseInScope(id, mine.size ? mine : scope)
+    }
     // Split: each part's own programme, pinned to it, in part order. The
     // alternative — one programme and the estimator pinning thirty rows by
     // hand — is the work this is supposed to remove.
     if (splitting) {
       const steps = shownParts.flatMap(pt => {
         const wf = workflowOf(pt)
-        return workflowStepNames(wf, prepLevels, partScope(pt.id))
+        return workflowStepNames(wf, prepLevels, partScope(pt.id), keepFor(pt.keys))
           .map(n => ({ ...newStep(n), part: pt.id }))
       })
       if (steps.length) { setProcesses(steps); return }
     }
-    const names = workflowStepNames(jobType, prepLevels)
-    setProcesses((names.length ? names : workflowStepNames(JOB_TYPES[0], prepLevels)).map(newStep))
+    const keep = keepFor(undefined)
+    const names = workflowStepNames(jobType, prepLevels, '', keep)
+    setProcesses((names.length
+      ? names
+      : workflowStepNames(JOB_TYPES[0], prepLevels, '', keep)).map(newStep))
   }
 
   /** Point a part at a different workflow, seeding that workflow's own levels. */
@@ -1360,6 +1382,7 @@ export default function QuotingTool() {
   async function aiSuggestHours() {
     if (!apiKey) { setGenErr('No API key set. Add your Anthropic API key in Settings.'); return }
     const services = [jobType, ...extraServices]
+    const scopeKeys = scopedKeys(substrates)
     setSuggesting(true); setGenErr('')
     try {
       const { steps, notes } = await suggestProcess(apiKey, {
@@ -1379,12 +1402,23 @@ export default function QuotingTool() {
           .filter((v, i, a) => v && a.indexOf(v) === i)
           .map(svc => ({
             service: svc,
-            steps: workflowStepNames(svc, svc === jobType ? prepLevels : defaultPrepLevels(svc)),
+            // Only the main job type is filtered: the levels and the scope on
+            // screen belong to it, and an extra service's own programme is
+            // shown whole so the model can see what it normally involves.
+            steps: svc === jobType
+              ? workflowStepNames(svc, prepLevels, '',
+                  id => !scopeKeys.size || phaseInScope(id, scopeKeys))
+              : workflowStepNames(svc, defaultPrepLevels(svc)),
           })),
       })
       // Steps only. The time against each is the estimator's to put, and a
       // number from the model would just anchor them to a worse guess.
-      setProcesses(steps.map(st => ({
+      //
+      // Filtered by what each step says it covers, before anything is shown:
+      // the model is told the scope and mostly keeps to it, but a step about a
+      // surface nobody is painting is an hour priced for work nobody is doing,
+      // and it does not read as a mistake on screen.
+      setProcesses((scopeKeys.size ? inScopeSteps(steps, scopeKeys) : steps).map(st => ({
         id: genId('pr'),
         name: st.name,
         hours: 0,
@@ -2685,6 +2719,22 @@ export default function QuotingTool() {
                     <button onClick={loadWorkflow} className={`${BTN_P} w-full justify-center mt-2.5`}>
                       <Download size={13} /> Load Process Steps
                     </button>
+                    {/* What loading will leave out, said before it is pressed —
+                        the surprise is a missing step, not an extra one. */}
+                    <div className="text-[11px] text-[#666] mt-1.5">
+                      {scopeNow.size === 0
+                        ? 'Nothing is measured yet, so the whole programme loads. Measure the '
+                          + 'substrates first and only the phases they call for are loaded.'
+                        : 'Only the phases this quote’s surfaces call for are loaded — '
+                          + 'no Roof step on a job with no roof measured. Site set up, undercoat, '
+                          + 'touch ups and clean up always load.'}
+                      {unmeasured.length > 0 && (
+                        <span className="block text-[#92400e] mt-1">
+                          Ticked but not measured, so nothing loads for {unmeasured.length === 1
+                            ? 'it' : 'them'}: {unmeasured.join(', ')}.
+                        </span>
+                      )}
+                    </div>
                     {splitting && (
                       <div className="text-[11px] text-[#92400e] bg-[#fffbeb] border border-[#fbbf24] rounded-lg px-2.5 py-1.5 mt-2">
                         Loading replaces the step list with every part's programme, each step already pinned to its part.
