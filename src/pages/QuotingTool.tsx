@@ -21,6 +21,7 @@ import { scopedKeys, phaseInScope, inScopeSteps, tickedUnmeasured } from '@/lib/
 import {
   partMaterials, partPaintTotal, paintLine, allocateMaterials, type MatPins,
 } from '@/lib/partMaterials'
+import { quoteMaterials } from '@/lib/quoteMaterials'
 import {
   SUBSTRATES, SUB_BY_KEY, emptySubstrates, normaliseSubstrates,
   substrateLines as buildSubLines, substrateTotals, subTotal, newSubLine,
@@ -612,72 +613,15 @@ export default function QuotingTool() {
   const equipTotal = equip.reduce((s, e) => s + (e.cost || 0), 0)
   const extraMatTotal = extraMats.reduce((s, m) => s + (m.cost || 0), 0)
 
-  // Materials priced from the paint product library against substrate quantities
-  const materials = useMemo(() => {
-    const products: Record<string, { product: string; size: string; litres: number; coverage: number; price: number }> = {}
-    /** product -> substrate key -> litres, for splitting the tin cost back. */
-    const litresFor: Record<string, Record<string, number>> = {}
-    const lib: any[] = biz?.paint_products ?? []
-    SUBSTRATES.forEach(sub => {
-      // A specified product is what gets bought, so it is what gets priced.
-      const want = finishSpecs[sub.key]?.product || sub.paint
-      const hit = matchProduct(want, lib)
-      const coverage = hit?.coverage ?? 12
-
-      const add = (product: string, litres: number, cov: number) => {
-        if (litres <= 0) return
-        const h = matchProduct(product, lib)
-        const name = h?.product ?? product
-        if (!products[name]) {
-          products[name] = { product: name, size: h?.size ?? '4L', litres: 0, coverage: cov, price: h?.yours ?? 0 }
-        }
-        products[name].litres += litres
-        if (!litresFor[name]) litresFor[name] = {}
-        litresFor[name][sub.key] = (litresFor[name][sub.key] ?? 0) + litres
-      }
-
-      // Line by line, not substrate by substrate. On a renovation the same
-      // substrate holds six existing doors and three new ones, and the new
-      // ones want a primer the existing ones do not — priced off one coating
-      // for the whole substrate, that primer is either bought for all nine
-      // or for none of them, and both answers are wrong at the till.
-      for (const { qty, coat: c } of coatedLines(substrates, sub.key)) {
-        // Lineal metres and counts become a painted area through each
-        // substrate's own girth, not one blanket figure for all of them.
-        const m2 = paintedArea(sub.key, qty)
-        // Top coats and undercoat are counted separately because they can be
-        // applied differently — a sprayed undercoat under brushed top coats is
-        // the normal new-build sequence — and spraying covers less per litre.
-        add(want, litresNeeded(m2, c.topCoats, coverage, c.app), coverage)
-
-        // Undercoat is its own product. Adding its litres to the top coat's
-        // bucket put a third of a new build's paint under the finish name, and
-        // bought it at the finish price.
-        if (c.uc !== 'None' && c.ucCoats > 0) {
-          const ucName = UNDERCOAT_PRODUCTS[c.uc] ?? 'Undercoat'
-          const ucHit = matchProduct(ucName, lib)
-          const ucCov = ucHit?.coverage ?? 12
-          add(ucName, litresNeeded(m2, c.ucCoats, ucCov, c.ucApp), ucCov)
-        }
-      }
-    })
-    // Priced by the litre, not by the tin. Rounding up to whole tins here
-    // decided the shopping before anybody had chosen a tin size — and did it
-    // in whatever size the library happened to list, so 13 L of a product
-    // recorded in 4 L tins was quoted as four of them rather than a 10 and a 4.
-    const rows = Object.values(products).map(p => ({
-      ...p,
-      tinL: tinLitres(p.size),
-      perLitre: perLitrePrice(p.price, p.size),
-      cost: litreCost(p.litres, p.price, p.size),
-    }))
-    // litresFor comes out: it is which surface asked for each litre, and that
-    // is what both the per-part price and the per-part shopping list are built
-    // from — the attribution itself lives in lib/partMaterials, because a
-    // product can also be allocated to a part by hand. Extra materials are
-    // tied to no surface and stay out, carried like any other shared cost.
-    return { rows, litresFor, total: rows.reduce((s, r) => s + r.cost, 0) + extraMatTotal }
-  }, [totals, substrates, biz, extraMatTotal, finishSpecs])
+  // Materials priced from the paint product library against substrate
+  // quantities. The engine is lib/quoteMaterials, so it can be run and
+  // tested without a page; this only decides when to run it again.
+  const materials = useMemo(
+    () => quoteMaterials({
+      substrates, finishSpecs, lib: biz?.paint_products ?? [], extraMatTotal,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [totals, substrates, biz, extraMatTotal, finishSpecs])
 
   /**
    * What each surface carries, for the split. Both come straight out of the
