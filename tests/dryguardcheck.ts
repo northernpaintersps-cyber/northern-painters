@@ -37,14 +37,27 @@ const walk = (dir: string) => {
 walk('src')
 const source = new Map(files.map(f => [f, fs.readFileSync(f, 'utf8')]))
 
+/**
+ * A file with its comments taken out.
+ *
+ * Needed for the GST rule: the only two matches left were one sentence in a
+ * prompt explaining the rule to the model — `gst = ex * 0.1` — which is the
+ * documentation of the thing, not a copy of it. A rule that cannot tell those
+ * apart is a rule nobody can satisfy.
+ */
+const code = (f: string) => (source.get(f) ?? '')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/^\s*\/\/.*$/gm, '')
+  .replace(/^\s*\*.*$/gm, '')
+
 /** Every file holding `re`, barring the ones that are allowed to. */
 const offenders = (re: RegExp, allowed: string[] = []): string[] =>
-  files.filter(f => !allowed.includes(f) && re.test(source.get(f) ?? ''))
+  files.filter(f => !allowed.includes(f) && re.test(code(f)))
 
 /** How many times `re` matches across the source, barring the allowed files. */
 const hits = (re: RegExp, allowed: string[] = []): number =>
   files.filter(f => !allowed.includes(f))
-    .reduce((n, f) => n + ((source.get(f) ?? '').match(re)?.length ?? 0), 0)
+    .reduce((n, f) => n + (code(f).match(re)?.length ?? 0), 0)
 
 const one = (what: string, re: RegExp, allowed: string[]) => {
   const bad = offenders(re, allowed)
@@ -95,13 +108,29 @@ one('Field is defined once', /function Field\(|const Field = \(/, ['src/componen
 // tax it does not owe, so these are behaviour and come down one at a time
 // with a test each, not in a sweep.
 const GST_OK = ['src/lib/utils.ts', 'src/lib/cashSplit.ts', 'src/lib/gstEntry.ts']
-ratchet('hand-written GST arithmetic', /\* 1\.1\b|\/ 1\.1\b|\* 0\.1\b/g, 20, GST_OK)
+one('GST is never written out by hand', /\* 1\.1\b|\/ 1\.1\b|\* 0\.1\b/, GST_OK)
 
 // ── The data table ──────────────────────────────────────────
-// One table shell, its row and its header cell, written out at every list in
-// the app. Presentation only, but it is why a change to how tables look is a
-// twenty-three file change.
-ratchet('copies of the table shell', /w-full border-collapse text-\[12\.5px\]/g, 24)
+// The shell 24 times, the header cell's eleven classes 17 times, the row 28.
+// Two of those copies had quietly drifted — the clients list to a different
+// padding, border and grey, the labour list to a header with no grey at all —
+// and neither was put there on purpose.
+//
+// Classes rather than a DataTable component, deliberately: what goes in the
+// cells differs on every page, and only 19 of the 43 header blocks were even
+// the same shape. See the note in ui/Table.tsx.
+const TABLE_UI = 'src/components/ui/Table.tsx'
+one('the table shell classes are written once',
+    /w-full border-collapse text-\[12\.5px\]/, [TABLE_UI])
+one('the header cell classes are written once',
+    /border-b border-black\/\[0\.12\] text-\[#666\] font-medium whitespace-nowrap/, [TABLE_UI])
+
+// The row rule names the whole class list, not the hairline inside it. A
+// `border-b border-black/[0.06]` on a div is a divider between two lines of a
+// summary, which is not a table row and has no business being forced through
+// one — the first draft of this rule said otherwise and was wrong.
+one('the table row classes are written once',
+    /className="border-b border-black\/\[0\.06\](?: hover:bg-\[#fafaf8\])?"/, [TABLE_UI])
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed')
 process.exit(fail ? 1 : 0)

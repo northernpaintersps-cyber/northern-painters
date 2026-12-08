@@ -4,7 +4,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, selectAll } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth'
-import { fmtCurrency, genId, nextJobId } from '@/lib/utils'
+import { fmtCurrency, genId, nextJobId, incOf, exToGST } from '@/lib/utils'
 import { useBusinessSettings } from '@/pages/SettingsPage'
 import {
   generateQuote, suggestProcess, estimateConsumables,
@@ -21,6 +21,7 @@ import { scopedKeys, phaseInScope, inScopeSteps, tickedUnmeasured } from '@/lib/
 import {
   partMaterials, partPaintTotal, paintLine, allocateMaterials, type MatPins,
 } from '@/lib/partMaterials'
+import { quoteMaterials } from '@/lib/quoteMaterials'
 import {
   SUBSTRATES, SUB_BY_KEY, emptySubstrates, normaliseSubstrates,
   substrateLines as buildSubLines, substrateTotals, subTotal, newSubLine,
@@ -73,6 +74,7 @@ import { CT, Card, TOOL_BTN } from '@/components/ui/Card'
 // identical bar the label being `block ... mb-1` rather than the wrapper's
 // own flex gap, which renders the same.
 import { FieldWrapper as Field } from '@/components/ui/Field'
+import { TR } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 const INP = 'w-full px-2.5 py-2 text-[13px] bg-white border border-black/20 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500'
@@ -611,72 +613,15 @@ export default function QuotingTool() {
   const equipTotal = equip.reduce((s, e) => s + (e.cost || 0), 0)
   const extraMatTotal = extraMats.reduce((s, m) => s + (m.cost || 0), 0)
 
-  // Materials priced from the paint product library against substrate quantities
-  const materials = useMemo(() => {
-    const products: Record<string, { product: string; size: string; litres: number; coverage: number; price: number }> = {}
-    /** product -> substrate key -> litres, for splitting the tin cost back. */
-    const litresFor: Record<string, Record<string, number>> = {}
-    const lib: any[] = biz?.paint_products ?? []
-    SUBSTRATES.forEach(sub => {
-      // A specified product is what gets bought, so it is what gets priced.
-      const want = finishSpecs[sub.key]?.product || sub.paint
-      const hit = matchProduct(want, lib)
-      const coverage = hit?.coverage ?? 12
-
-      const add = (product: string, litres: number, cov: number) => {
-        if (litres <= 0) return
-        const h = matchProduct(product, lib)
-        const name = h?.product ?? product
-        if (!products[name]) {
-          products[name] = { product: name, size: h?.size ?? '4L', litres: 0, coverage: cov, price: h?.yours ?? 0 }
-        }
-        products[name].litres += litres
-        if (!litresFor[name]) litresFor[name] = {}
-        litresFor[name][sub.key] = (litresFor[name][sub.key] ?? 0) + litres
-      }
-
-      // Line by line, not substrate by substrate. On a renovation the same
-      // substrate holds six existing doors and three new ones, and the new
-      // ones want a primer the existing ones do not — priced off one coating
-      // for the whole substrate, that primer is either bought for all nine
-      // or for none of them, and both answers are wrong at the till.
-      for (const { qty, coat: c } of coatedLines(substrates, sub.key)) {
-        // Lineal metres and counts become a painted area through each
-        // substrate's own girth, not one blanket figure for all of them.
-        const m2 = paintedArea(sub.key, qty)
-        // Top coats and undercoat are counted separately because they can be
-        // applied differently — a sprayed undercoat under brushed top coats is
-        // the normal new-build sequence — and spraying covers less per litre.
-        add(want, litresNeeded(m2, c.topCoats, coverage, c.app), coverage)
-
-        // Undercoat is its own product. Adding its litres to the top coat's
-        // bucket put a third of a new build's paint under the finish name, and
-        // bought it at the finish price.
-        if (c.uc !== 'None' && c.ucCoats > 0) {
-          const ucName = UNDERCOAT_PRODUCTS[c.uc] ?? 'Undercoat'
-          const ucHit = matchProduct(ucName, lib)
-          const ucCov = ucHit?.coverage ?? 12
-          add(ucName, litresNeeded(m2, c.ucCoats, ucCov, c.ucApp), ucCov)
-        }
-      }
-    })
-    // Priced by the litre, not by the tin. Rounding up to whole tins here
-    // decided the shopping before anybody had chosen a tin size — and did it
-    // in whatever size the library happened to list, so 13 L of a product
-    // recorded in 4 L tins was quoted as four of them rather than a 10 and a 4.
-    const rows = Object.values(products).map(p => ({
-      ...p,
-      tinL: tinLitres(p.size),
-      perLitre: perLitrePrice(p.price, p.size),
-      cost: litreCost(p.litres, p.price, p.size),
-    }))
-    // litresFor comes out: it is which surface asked for each litre, and that
-    // is what both the per-part price and the per-part shopping list are built
-    // from — the attribution itself lives in lib/partMaterials, because a
-    // product can also be allocated to a part by hand. Extra materials are
-    // tied to no surface and stay out, carried like any other shared cost.
-    return { rows, litresFor, total: rows.reduce((s, r) => s + r.cost, 0) + extraMatTotal }
-  }, [totals, substrates, biz, extraMatTotal, finishSpecs])
+  // Materials priced from the paint product library against substrate
+  // quantities. The engine is lib/quoteMaterials, so it can be run and
+  // tested without a page; this only decides when to run it again.
+  const materials = useMemo(
+    () => quoteMaterials({
+      substrates, finishSpecs, lib: biz?.paint_products ?? [], extraMatTotal,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [totals, substrates, biz, extraMatTotal, finishSpecs])
 
   /**
    * What each surface carries, for the split. Both come straight out of the
@@ -719,7 +664,7 @@ export default function QuotingTool() {
   const extraMatByPart = useMemo(() => sumByPart(extraMats), [extraMats])
 
   const subtotal = labourCost + materials.total + consEffective + equipTotal
-  const gst = subtotal * 0.1
+  const gst = exToGST(subtotal)
 
   // ── V16 calcPaintTotal / calcLabourAdj / calcCostAdj ────────
   const rowTins = (r: PaintRow) => tinTotals(r.qty, r.price)
@@ -747,7 +692,7 @@ export default function QuotingTool() {
    * other direct cost, and not waste, because you do not waste a scaffold.
    */
   const adjTotalEx = (adjSub + equipTotal) * (1 + overheadPct / 100) + travelCost
-  const adjGst = adjTotalEx * 0.1
+  const adjGst = exToGST(adjTotalEx)
   /** The quote priced from its shared percentages, before any part disagrees. */
   const baseQuotePrice = typeof lockedPrice === 'number' && lockedPrice > 0 ? lockedPrice
     : estimate ? adjTotalEx : subtotal
@@ -859,7 +804,7 @@ export default function QuotingTool() {
    * disagreement you only find out about in front of the client.
    */
   const headlineEx = partPriced ? split.total : adjTotalEx
-  const headlineGst = headlineEx * 0.1
+  const headlineGst = exToGST(headlineEx)
   const quotePrice = typeof lockedPrice === 'number' && lockedPrice > 0
     ? (lockedPrice as number)
     : partPriced ? split.total : baseQuotePrice
@@ -2274,7 +2219,7 @@ export default function QuotingTool() {
                       <table className="w-full text-[11px] mt-1.5 border-collapse">
                         <tbody>
                           {extractRes.finishes.map((f, i) => (
-                            <tr key={i} className="border-b border-black/[0.06]">
+                            <tr key={i} className={TR}>
                               <td className="py-1 pr-2 font-medium">{f.area}</td>
                               <td className="py-1 pr-2 text-[#666]">{f.product}</td>
                               <td className="py-1 pr-2 text-[#666]">{f.colour}</td>
@@ -2685,7 +2630,7 @@ export default function QuotingTool() {
                     </thead>
                     <tbody>
                       {qtyLines.map(l => (
-                        <tr key={l.key} className="border-b border-black/[0.06]">
+                        <tr key={l.key} className={TR}>
                           <td className="px-2 py-1">{l.label}</td>
                           <td className="px-2 py-1 font-mono text-right">{l.qty}</td>
                           <td className="px-2 py-1 text-[10px] text-[#666]">{l.unit}</td>
@@ -3697,7 +3642,7 @@ export default function QuotingTool() {
                           </thead>
                           <tbody>
                             {compJobs.map(c => (
-                              <tr key={c.job.id} className="border-b border-black/[0.06]">
+                              <tr key={c.job.id} className={TR}>
                                 <td className="px-2 py-1.5">
                                   <div className="font-medium">{c.job.client || '—'}</div>
                                   <div className="text-[10px] text-[#666]">
@@ -3893,7 +3838,7 @@ export default function QuotingTool() {
                 </div>
                 {typeof lockedPrice === 'number' && lockedPrice > 0 && (
                   <div className="text-[11px] text-[#666] mt-1.5">
-                    {fmtCurrency(lockedPrice)} ex GST · {fmtCurrency(lockedPrice * 1.1)} inc GST
+                    {fmtCurrency(lockedPrice)} ex GST · {fmtCurrency(incOf(lockedPrice))} inc GST
                     {adjTotalEx > 0 && <> · {lockedPrice >= adjTotalEx ? '+' : ''}{(((lockedPrice - adjTotalEx) / adjTotalEx) * 100).toFixed(1)}% vs calculated</>}
                   </div>
                 )}

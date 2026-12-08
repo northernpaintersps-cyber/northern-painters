@@ -7,6 +7,7 @@ import { Input, Select } from '@/components/ui/Field'
 import { Badge } from '@/components/ui/Badge'
 import { fmtDate, genId, today } from '@/lib/utils'
 import { Plus, Trash2, Loader2, AlertTriangle, FileText } from 'lucide-react'
+import { TABLE } from '@/components/ui/Table'
 
 const CATEGORIES = ['Public Liability', 'Workers Compensation', 'Trade Licence', 'Safety Plan', 'Contract Template', 'Subcontractor Agreement', 'Other']
 
@@ -160,7 +161,7 @@ export default function LegalDocs() {
         </div>
       ) : (
         <div className="bg-white border border-black/10 rounded-xl overflow-hidden">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className={TABLE}>
             <thead>
               <tr>
                 {['Document','Category','Issued','Expiry','Status',''].map(h => (

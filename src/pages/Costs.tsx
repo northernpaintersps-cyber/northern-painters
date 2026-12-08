@@ -11,6 +11,7 @@ import InfoTip, { TipCalc } from '@/components/InfoTip'
 import { jobHours, hoursSummary, hoursColour, hoursLabel } from '@/lib/hours'
 import { jobProfit, byJob } from '@/lib/jobBilling'
 import { SURFACE } from '@/components/ui/Card'
+import { TABLE, TH, TR_HOVER } from '@/components/ui/Table'
 
 const JS_OPTS = ['Not Started','Scheduled','In Progress','Hourly Rate Accepted','Finished','Closed']
 const QS_OPTS = ['Info Collected','Site Visit','Quote Created','Sent','Negotiating','Accepted','Booked','Not Accepted','Lost']
@@ -269,17 +270,17 @@ export default function Costs() {
 
           {showHours && (
             <div className="overflow-auto max-h-[45vh] border-t border-black/[0.12]">
-              <table className="w-full border-collapse text-[12.5px]">
+              <table className={TABLE}>
                 <thead>
                   <tr>
                     {['Job', 'Budget', 'Logged', 'Remaining', 'Used', ''].map((h, i) => (
-                      <th key={h} className={`px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2] ${[1, 2, 3].includes(i) ? 'text-right' : 'text-left'}`}>{h}</th>
+                      <th key={h} className={`${TH} ${[1, 2, 3].includes(i) ? 'text-right' : 'text-left'}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {hours.rows.map(({ job, hours: h }) => (
-                    <tr key={job.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                    <tr key={job.id} className={TR_HOVER}>
                       <td className="px-2.5 py-[7px]">
                         <Link to={`/jobs/${job.id}`} title="Open this job"
                           className="text-[10px] font-extrabold text-[#2563eb] bg-[#dbeafe] px-1.5 py-0.5 rounded-full mr-1.5 hover:bg-[#bfdbfe]">{job.id}</Link>

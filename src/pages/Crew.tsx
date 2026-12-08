@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { SyncedInput } from '@/components/ui/SyncedInput'
 import { Surface as Card } from '@/components/ui/Card'
+import { TABLE, TH, TR, TR_HOVER } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -248,17 +249,17 @@ export default function Crew() {
           <div className="text-[11px] text-[#666]">Edit inline. Add phone number to enable briefing messages.</div>
         </div>
         <div className="overflow-auto max-h-[40vh]">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className={TABLE}>
             <thead>
               <tr>
                 {['Name','Role','Phone','Hourly rate','Assignments',''].map((h, i) => (
-                  <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
+                  <th key={i} className={`${TH} text-left`}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {crew.map(c => (
-                <tr key={c.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                <tr key={c.id} className={TR_HOVER}>
                   <td className="px-2.5 py-[7px]" style={{ minWidth: 130 }}>
                     <SyncedInput value={c.name ?? ''} className={II}
                       onBlur={e => { if (e.target.value !== (c.name ?? '')) quickCrew(c, { name: e.target.value }) }} />
@@ -415,11 +416,11 @@ export default function Crew() {
           </button>
         </div>
         <div className="overflow-auto max-h-[50vh]">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className={TABLE}>
             <thead>
               <tr>
                 {['Crew','Date','Shift','Job','Client','Notes',''].map((h, i) => (
-                  <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
+                  <th key={i} className={`${TH} text-left`}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -430,7 +431,7 @@ export default function Crew() {
                 const conflict = conflictIds.has(a.id)
                 const s = SLOT[slotOf(a)]
                 return (
-                  <tr key={a.id} className="border-b border-black/[0.06]" style={conflict ? { background: '#fff1f2' } : undefined}>
+                  <tr key={a.id} className={TR} style={conflict ? { background: '#fff1f2' } : undefined}>
                     <td className="px-2.5 py-[7px]">
                       <div className="font-semibold text-xs">{crewLabel(crew, a.crew_name) || '—'}</div>
                       {c?.phone && <div className="text-[10px] text-[#666]">{c.phone}</div>}

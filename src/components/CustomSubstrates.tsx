@@ -11,10 +11,11 @@ import { GROUPS, unitLabel, type SubUnit, type SubGroup } from '@/lib/substrates
 import {
   keyFor, defaultArea, missingRates, type CustomSubstrate,
 } from '@/lib/customSubstrates'
+import { TH_BASE, TR } from '@/components/ui/Table'
 
 const UNITS: SubUnit[] = ['sqm', 'lm', 'qty']
 const IN = 'bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-1 focus:ring-blue-500 placeholder-gray-600'
-const TH = 'text-left px-2 py-1.5 border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap text-xs'
+const TH = `text-left px-2 py-1.5 ${TH_BASE} text-xs`
 
 const blank = (): Partial<CustomSubstrate> => ({ unit: 'sqm', group: 'Interior' })
 
@@ -68,7 +69,7 @@ export default function CustomSubstrates({ list, onChange }: {
               {list.map(c => {
                 const gaps = missingRates(c)
                 return (
-                  <tr key={c.key} className="border-b border-black/[0.06]">
+                  <tr key={c.key} className={TR}>
                     <td className="px-2 py-1.5">
                       <input value={c.label} onChange={e => patch(c.key, { label: e.target.value })}
                         className={`${IN} w-full`} />

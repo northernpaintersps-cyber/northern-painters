@@ -10,6 +10,7 @@ import { Loader2, CalendarPlus, CalendarDays, Info } from 'lucide-react'
 import { invalidateTable } from '../lib/queryKeys'
 import { SyncedInput } from '@/components/ui/SyncedInput'
 import { SURFACE } from '@/components/ui/Card'
+import { TABLE, TH, TR_HOVER } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -96,11 +97,11 @@ export default function Schedule() {
 
       <div className={`${SURFACE} overflow-hidden`}>
         <div className="overflow-auto max-h-[75vh]">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className={TABLE}>
             <thead>
               <tr>
                 {['Job ID','Client','Description','Status','Start date','Days','Crew assigned','Value',''].map((h, i) => (
-                  <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
+                  <th key={i} className={`${TH} text-left`}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -108,7 +109,7 @@ export default function Schedule() {
               {rows.map(j => {
                 const crewNames = crewFor(j.id)
                 return (
-                  <tr key={j.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                  <tr key={j.id} className={TR_HOVER}>
                     <td className="px-2.5 py-[7px] text-[#2563eb] font-medium"><JobLink id={j.id} /></td>
                     <td className="px-2.5 py-[7px]">
                       <SyncedInput value={j.client ?? ''} className={II}

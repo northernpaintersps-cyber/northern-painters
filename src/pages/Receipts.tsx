@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useBusinessSettings } from '@/pages/SettingsPage'
 import { ICON_BTN, SURFACE } from '@/components/ui/Card'
+import { TABLE, TH, TR_HOVER } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -283,17 +284,17 @@ export default function Receipts() {
       ) : (
         <div className={`${SURFACE} overflow-hidden`}>
           <div className="overflow-auto max-h-[70vh]">
-            <table className="w-full border-collapse text-[12.5px]">
+            <table className={TABLE}>
               <thead>
                 <tr>
                   {['Receipt No.','Date','Received From','Amount','Method','Invoice Ref',''].map((h, i) => (
-                    <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
+                    <th key={i} className={`${TH} text-left`}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {rows.map(r => (
-                  <tr key={r.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                  <tr key={r.id} className={TR_HOVER}>
                     <td className="px-2.5 py-[7px] font-medium">{r.id || '—'}</td>
                     <td className="px-2.5 py-[7px]">{auDate(r.date) || '—'}</td>
                     <td className="px-2.5 py-[7px]">{r.client || ''}</td>

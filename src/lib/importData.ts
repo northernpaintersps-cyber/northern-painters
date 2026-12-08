@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { toNum, normaliseLineItems } from './utils'
+import { incOf, exToGST } from '@/lib/utils'
 
 // ── Sanitisers ────────────────────────────────────────────────
 function toDate(v: any): string | null {
@@ -164,8 +165,8 @@ function mapInvoice(inv: any, userId: string, idx: number) {
     date_paid: toDate(inv.datePaid ?? inv.date_paid),
     due_date: toDate(inv.dueDate ?? inv.due_date),
     agreed_ex_gst: ex,
-    gst: toNum(inv.gst) ?? ex * 0.1,
-    total_inc_gst: toNum(inv.incGST ?? inv.total_inc_gst) ?? ex * 1.1,
+    gst: toNum(inv.gst) ?? exToGST(ex),
+    total_inc_gst: toNum(inv.incGST ?? inv.total_inc_gst) ?? incOf(ex),
     deposit: toNum(inv.deposit),
     deposit_date: toDate(inv.depositDate ?? inv.deposit_date),
     notes: inv.desc ?? inv.notes ?? null,

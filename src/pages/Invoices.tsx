@@ -34,6 +34,7 @@ import { cashPartEx, billedExGST, billedIncGST, applyCash, hasCashPart } from '@
 import { STRUCTURES, buildMS, scheduleRowFor, hasSchedule } from '@/lib/paySchedule'
 import { SyncedInput } from '@/components/ui/SyncedInput'
 import { Surface as Card, ICON_BTN } from '@/components/ui/Card'
+import { TABLE, TH, TR, TR_HOVER } from '@/components/ui/Table'
 
 type Invoice = Record<string, any>
 
@@ -748,11 +749,11 @@ export default function Invoices() {
               <div className="flex items-center justify-center py-16"><Loader2 size={20} className="animate-spin text-blue-600" /></div>
             ) : (
               <div className="overflow-auto max-h-[70vh]">
-                <table className="w-full border-collapse text-[12.5px]">
+                <table className={TABLE}>
                   <thead>
                     <tr>
                       {['Job','Client','Invoice #','Description','Inc GST','Received ($)','Cash','Owed','Status',''].map((h, i) => (
-                        <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
+                        <th key={i} className={`${TH} text-left`}>{h}</th>
                       ))}
                     </tr>
                   </thead>
@@ -761,7 +762,7 @@ export default function Invoices() {
                       const owed = calcOwed(inv), ist = invStatus(inv), cash = cashOf(inv)
                       const offBooks = isOffBooksInvoice(inv)
                       return (
-                        <tr key={inv.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                        <tr key={inv.id} className={TR_HOVER}>
                           <td className="px-2.5 py-[7px] text-[#2563eb] font-medium whitespace-nowrap">
                             <JobLink id={inv.job_id} />
                           </td>
@@ -1063,7 +1064,7 @@ export default function Invoices() {
                     </thead>
                     <tbody>
                       {editLines.map(l => (
-                        <tr key={l.id} className="border-b border-black/[0.06]">
+                        <tr key={l.id} className={TR}>
                           <td className="px-1.5 py-1">
                             <input value={l.description}
                               onChange={e => patchLine(l.id, { description: e.target.value })}

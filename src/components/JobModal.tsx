@@ -13,7 +13,7 @@ import SubstratePicker from '@/components/SubstratePicker'
 import { normaliseSubstrates, substrateTotals, emptySubstrates, SUB_BY_KEY, unitLabel,
   type SubEntry } from '@/lib/substrates'
 import {
-  fmtCurrency, fmtDate, nextJobId, genId, jobGstRate,
+  fmtCurrency, fmtDate, nextJobId, genId, jobGstRate, jobTotal, gstLabel,
   deriveScheduledDates, getJobScheduledDates, crewLabel, today,
 } from '@/lib/utils'
 import { scheduleFields } from '@/lib/jobDays'
@@ -827,8 +827,8 @@ export default function JobModal({ open, jobId, initial, tab: initialTab, onClos
               <p className="text-xs text-gray-500">Estimated financials</p>
               <div className="grid grid-cols-3 gap-2 mt-2">
                 {[
-                  { label: 'Quote inc GST', value: fmtCurrency((form.quote_ex_gst || 0) * 1.1) },
-                  { label: 'Agreed inc GST', value: fmtCurrency((form.agreed_ex_gst || 0) * 1.1) },
+                  { label: `Quote ${gstLabel(form)}`, value: fmtCurrency(jobTotal(form, form.quote_ex_gst || 0)) },
+                  { label: `Agreed ${gstLabel(form)}`, value: fmtCurrency(jobTotal(form, form.agreed_ex_gst || 0)) },
                   { label: 'Est. cost', value: fmtCurrency((form.est_labour_ex || 0) + (form.est_materials_ex || 0)) },
                   { label: 'Est. profit', value: fmtCurrency((form.agreed_ex_gst || 0) - (form.est_labour_ex || 0) - (form.est_materials_ex || 0)) },
                   { label: 'Est. margin', value: form.agreed_ex_gst ? `${(((form.agreed_ex_gst - (form.est_labour_ex || 0) - (form.est_materials_ex || 0)) / form.agreed_ex_gst) * 100).toFixed(1)}%` : '—' },

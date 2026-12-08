@@ -8,10 +8,21 @@
 // outbound channel, so a message is copied to the clipboard and you send it
 // from wherever you normally would.
 
-import { fmtCurrency } from '@/lib/utils'
+import { fmtCurrency, jobTotal, isCashJob } from '@/lib/utils'
+import { isOffBooksInvoice } from '@/lib/cashBooks'
 import type { Milestone } from '@/lib/utils'
 
 type JobLike = Record<string, any>
+
+/**
+ * How a figure is described to the person reading it.
+ *
+ * Where there is no GST the message says the amount and nothing about tax.
+ * Not "cash — no GST": that wording is for your own screens, and a client
+ * reading "cash job" in writing is a different conversation from the one
+ * this message is having.
+ */
+const gstSuffix = (noGst: boolean) => (noGst ? '' : ' inc GST')
 type BizLike = Record<string, any> | null | undefined
 
 const sign = (biz: BizLike): string => biz?.company_name || 'Northern Painters'
@@ -19,13 +30,19 @@ const sign = (biz: BizLike): string => biz?.company_name || 'Northern Painters'
 /** Chasing a quote that has gone quiet. */
 export function quoteFollowUp(j: JobLike): string {
   const ex = Number(j.quote_ex_gst) || 0
+  // A cash job is not invoiced, so there is no GST-inclusive figure to quote.
+  // This used to add 10% to it regardless — a price 10% above what was
+  // agreed, in writing, to the client.
+  const cash = isCashJob(j)
   return [
     `Hi ${j.client || 'there'},`,
     '',
     `Just following up on the quote we sent for ${j.job_desc || j.type || 'your painting project'}`
       + `${j.address ? ` at ${j.address}` : ''}.`,
     '',
-    `Quote: ${fmtCurrency(ex)} ex GST (${fmtCurrency(ex * 1.1)} inc GST)`,
+    cash
+      ? `Quote: ${fmtCurrency(ex)}`
+      : `Quote: ${fmtCurrency(ex)} ex GST (${fmtCurrency(jobTotal(j, ex))} inc GST)`,
     '',
     'Happy to answer any questions or adjust the scope if needed.',
     '',
@@ -42,7 +59,7 @@ export function invoiceReminder(inv: JobLike, owed: number, biz?: BizLike): stri
     '',
     `A reminder about invoice ${inv.id || ''}${inv.date ? ` dated ${inv.date}` : ''}.`,
     '',
-    `Outstanding: ${fmtCurrency(owed)} inc GST`,
+    `Outstanding: ${fmtCurrency(owed)}${gstSuffix(isOffBooksInvoice(inv))}`,
     ...(inv.due_date ? [`Due: ${inv.due_date}`] : []),
     '',
     ...(biz?.bsb ? [`BSB: ${biz.bsb}`] : []),
@@ -65,7 +82,8 @@ export function crewPaymentReminder(
     `Hi ${schedule.worker || 'there'},`,
     '',
     'Payment reminder:',
-    `${next.label}: ${fmtCurrency(next.amount)} inc GST`
+    `${next.label}: ${fmtCurrency(next.amount)}`
+      + gstSuffix(schedule.gstFree === true || (next as any).gstFree === true)
       + `${next.dueDate ? `\nDue: ${next.dueDate}` : ''}`,
     '',
     ...(biz?.bsb ? [`BSB: ${biz.bsb}`] : []),

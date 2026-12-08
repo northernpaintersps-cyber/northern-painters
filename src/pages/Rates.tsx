@@ -17,6 +17,7 @@ import { Loader2, Info, TrendingUp } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import RateCardPanel from '@/components/RateCardPanel'
 import { CT, SURFACE } from '@/components/ui/Card'
+import { TABLE, TH_BASE, TR } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -30,7 +31,7 @@ function useTable(table: string) {
 }
 
 const CARD = `${SURFACE} p-4 mb-3.5`
-const TH = 'text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap'
+const TH = `text-left px-2.5 py-[7px] ${TH_BASE}`
 
 export default function Rates() {
   const { data: jobs = [], isLoading } = useTable('np_jobs')
@@ -71,7 +72,7 @@ export default function Rates() {
           </div>
         ) : (
           <div className="overflow-auto">
-            <table className="w-full border-collapse text-[12.5px]">
+            <table className={TABLE}>
               <thead>
                 <tr>{['Service', 'Jobs', 'Cost /m²', 'Charged /m²', 'Hrs /m²', 'Margin', 'vs book rate'].map(h => (
                   <th key={h} className={TH}>{h}</th>
@@ -79,7 +80,7 @@ export default function Rates() {
               </thead>
               <tbody>
                 {services.map(s => (
-                  <tr key={s.type} className="border-b border-black/[0.06]">
+                  <tr key={s.type} className={TR}>
                     <td className="px-2.5 py-[7px]">
                       {s.type}
                       {s.excludedCount > 0 && (
@@ -131,7 +132,7 @@ export default function Rates() {
             Quantities — roughly right is enough to produce a useful rate.
           </div>
           <div className="overflow-auto max-h-80">
-            <table className="w-full border-collapse text-[12.5px]">
+            <table className={TABLE}>
               <thead>
                 <tr>{['Job', 'Client', 'Type', 'Finished', 'Agreed', 'Real cost', ''].map(h => (
                   <th key={h} className={TH}>{h}</th>
@@ -139,7 +140,7 @@ export default function Rates() {
               </thead>
               <tbody>
                 {missing.map(r => (
-                  <tr key={r.jobId} className="border-b border-black/[0.06]">
+                  <tr key={r.jobId} className={TR}>
                     <td className="px-2.5 py-[7px] font-mono text-[#2563eb]"><JobLink id={r.jobId} /></td>
                     <td className="px-2.5 py-[7px]">{r.client}</td>
                     <td className="px-2.5 py-[7px] text-[#666]">{r.type}</td>
@@ -166,7 +167,7 @@ export default function Rates() {
           </button>
         </div>
         <div className="overflow-auto max-h-[60vh]">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className={TABLE}>
             <thead>
               <tr>{['Job', 'Type', 'm²', 'Hours', 'Cost', 'Charged', '$/m²', 'vs book', ''].map(h => (
                 <th key={h} className={TH}>{h}</th>
@@ -174,7 +175,7 @@ export default function Rates() {
             </thead>
             <tbody>
               {(showAll ? rates : usable).map(r => (
-                <tr key={r.jobId} className="border-b border-black/[0.06]"
+                <tr key={r.jobId} className={TR}
                   style={r.excluded ? { opacity: 0.5 } : undefined}>
                   <td className="px-2.5 py-[7px] font-mono text-[#2563eb]"><JobLink id={r.jobId} /></td>
                   <td className="px-2.5 py-[7px] text-[#666] truncate max-w-[140px]">{r.type}</td>

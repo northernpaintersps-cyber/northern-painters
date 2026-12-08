@@ -17,6 +17,7 @@ import {
   Loader2, Trash2, Eye, Pencil, Hammer, Lock, ArrowUpDown, X, FileText, Copy, FileDown,
 } from 'lucide-react'
 import { SURFACE } from '@/components/ui/Card'
+import { TABLE, TH, TR_HOVER } from '@/components/ui/Table'
 
 type Row = Record<string, any>
 
@@ -341,17 +342,17 @@ create policy "Users own their quotes" on np_quotes for all using (auth.uid() = 
       ) : (
         <div className={`${SURFACE} overflow-hidden`}>
           <div className="overflow-auto max-h-[70vh]">
-            <table className="w-full border-collapse text-[12.5px]">
+            <table className={TABLE}>
               <thead>
                 <tr>
                   {['','Date','Client','Address','Job type','Calculated','Locked price','Status','Job',''].map((h, i) => (
-                    <th key={i} className="text-left px-2.5 py-[7px] border-b border-black/[0.12] text-[#666] font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0 z-[2]">{h}</th>
+                    <th key={i} className={`${TH} text-left`}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {rows.map(x => (
-                  <tr key={x.id} className="border-b border-black/[0.06] hover:bg-[#fafaf8]">
+                  <tr key={x.id} className={TR_HOVER}>
                     <td className="px-2.5 py-[7px]">
                       <input type="checkbox" checked={picked.includes(x.id)} title="Tick to combine with another quote"
                         onChange={e => setPicked(p => e.target.checked ? [...p, x.id] : p.filter(id => id !== x.id))} />

@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/auth'
 import { fmtCurrency } from '@/lib/utils'
 import { Badge } from '@/components/ui/Badge'
 import { Search, Loader2 } from 'lucide-react'
+import { TABLE, TH, TR_HOVER } from '@/components/ui/Table'
 
 function useJobs() {
   const { user } = useAuth()
@@ -104,11 +105,11 @@ export default function Clients() {
       ) : (
         <div className="bg-white border border-black/10 rounded-xl overflow-hidden">
           <div className="overflow-x-auto max-h-[70vh]">
-            <table className="w-full border-collapse text-[12.5px]">
+            <table className={TABLE}>
               <thead>
                 <tr>
                   {['Client','Jobs','Agreed (ex GST)','Invoiced (inc GST)','Received','Outstanding','Statuses'].map(h => (
-                    <th key={h} className="text-left px-3 py-2 border-b border-black/10 text-gray-500 font-medium whitespace-nowrap bg-[#fafaf8] sticky top-0">{h}</th>
+                    <th key={h} className={`${TH} text-left`}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -116,7 +117,7 @@ export default function Clients() {
                 {clients.map(c => {
                   const outstanding = Math.max(0, c.invoiced - c.received)
                   return (
-                    <tr key={c.client} className="hover:bg-[#fafaf8] border-b border-black/[0.06] last:border-0">
+                    <tr key={c.client} className={`${TR_HOVER} last:border-0`}>
                       <td className="px-3 py-2 font-medium text-gray-900">{c.client}</td>
                       <td className="px-3 py-2 text-gray-700">{c.jobs}</td>
                       <td className="px-3 py-2 text-gray-900">{fmtCurrency(c.agreed)}</td>

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { paintedArea } from '@/lib/substrates'
 import { SURFACE } from '@/components/ui/Card'
+import { TR } from '@/components/ui/Table'
 
 // ── V16 constants ────────────────────────────────────────────
 // Was a second, disagreeing copy of the girth allowances — architraves at
@@ -444,7 +445,7 @@ export default function PaintCalc() {
                       <table className="w-full text-[11px] mt-1.5 border-collapse">
                         <tbody>
                           {result.finishes.map((f, i) => (
-                            <tr key={i} className="border-b border-black/[0.06]">
+                            <tr key={i} className={TR}>
                               <td className="py-1 pr-2 font-medium">{f.area}</td>
                               <td className="py-1 pr-2 text-[#666]">{f.product}</td>
                               <td className="py-1 pr-2 text-[#666]">{f.colour}</td>
