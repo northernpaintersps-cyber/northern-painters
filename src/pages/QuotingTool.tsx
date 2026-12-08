@@ -4,7 +4,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase, selectAll } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth'
-import { fmtCurrency, genId, nextJobId } from '@/lib/utils'
+import { fmtCurrency, genId, nextJobId, incOf, exToGST } from '@/lib/utils'
 import { useBusinessSettings } from '@/pages/SettingsPage'
 import {
   generateQuote, suggestProcess, estimateConsumables,
@@ -720,7 +720,7 @@ export default function QuotingTool() {
   const extraMatByPart = useMemo(() => sumByPart(extraMats), [extraMats])
 
   const subtotal = labourCost + materials.total + consEffective + equipTotal
-  const gst = subtotal * 0.1
+  const gst = exToGST(subtotal)
 
   // ── V16 calcPaintTotal / calcLabourAdj / calcCostAdj ────────
   const rowTins = (r: PaintRow) => tinTotals(r.qty, r.price)
@@ -748,7 +748,7 @@ export default function QuotingTool() {
    * other direct cost, and not waste, because you do not waste a scaffold.
    */
   const adjTotalEx = (adjSub + equipTotal) * (1 + overheadPct / 100) + travelCost
-  const adjGst = adjTotalEx * 0.1
+  const adjGst = exToGST(adjTotalEx)
   /** The quote priced from its shared percentages, before any part disagrees. */
   const baseQuotePrice = typeof lockedPrice === 'number' && lockedPrice > 0 ? lockedPrice
     : estimate ? adjTotalEx : subtotal
@@ -860,7 +860,7 @@ export default function QuotingTool() {
    * disagreement you only find out about in front of the client.
    */
   const headlineEx = partPriced ? split.total : adjTotalEx
-  const headlineGst = headlineEx * 0.1
+  const headlineGst = exToGST(headlineEx)
   const quotePrice = typeof lockedPrice === 'number' && lockedPrice > 0
     ? (lockedPrice as number)
     : partPriced ? split.total : baseQuotePrice
@@ -3894,7 +3894,7 @@ export default function QuotingTool() {
                 </div>
                 {typeof lockedPrice === 'number' && lockedPrice > 0 && (
                   <div className="text-[11px] text-[#666] mt-1.5">
-                    {fmtCurrency(lockedPrice)} ex GST · {fmtCurrency(lockedPrice * 1.1)} inc GST
+                    {fmtCurrency(lockedPrice)} ex GST · {fmtCurrency(incOf(lockedPrice))} inc GST
                     {adjTotalEx > 0 && <> · {lockedPrice >= adjTotalEx ? '+' : ''}{(((lockedPrice - adjTotalEx) / adjTotalEx) * 100).toFixed(1)}% vs calculated</>}
                   </div>
                 )}

@@ -13,6 +13,7 @@
 // Pure — no hooks, no Supabase.
 
 import { localDate, genId, type Milestone } from './utils'
+import { incOf } from '@/lib/utils'
 
 type Row = Record<string, any>
 
@@ -30,7 +31,7 @@ export function buildMS(
   agreed: number, struct: string, dep: number, start: string, gstFree = false,
 ): Milestone[] {
   // Cash work is not invoiced, so the agreed figure is the whole amount.
-  const inc = gstFree ? agreed : agreed * 1.1
+  const inc = gstFree ? agreed : incOf(agreed)
   const rem = 100 - dep
   const addD = (d: string, n: number) => {
     if (!d) return ''

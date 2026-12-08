@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth'
 import { Modal } from '@/components/ui/Modal'
 import JobPicker from '@/components/JobPicker'
 import { Input, Select } from '@/components/ui/Field'
-import { fmtCurrency, genId, today } from '@/lib/utils'
+import { fmtCurrency, genId, today, exToGST } from '@/lib/utils'
 import { PAID_BY, businessShare } from '@/lib/cashBooks'
 import { Plus, Loader2, Trash2, Edit2 } from 'lucide-react'
 import { invalidateTable } from '../lib/queryKeys'
@@ -114,7 +114,7 @@ export default function Expenses() {
       const next = { ...p, [k]: v }
       if (k === 'amount_ex_gst' || k === 'gst_applies') {
         const ex = parseFloat(next.amount_ex_gst) || 0
-        next.gst = next.gst_applies ? parseFloat((ex * 0.1).toFixed(2)) : 0
+        next.gst = next.gst_applies ? parseFloat(exToGST(ex).toFixed(2)) : 0
       }
       return next
     })
@@ -122,7 +122,7 @@ export default function Expenses() {
 
   async function save() {
     const ex = parseFloat(form.amount_ex_gst) || 0
-    const gst = form.gst_applies ? (parseFloat(form.gst) || parseFloat((ex * 0.1).toFixed(2))) : 0
+    const gst = form.gst_applies ? (parseFloat(form.gst) || parseFloat(exToGST(ex).toFixed(2))) : 0
     const { gst_applies, ...rest } = form
     // The input hands back a string. Blank stays null, which reads as wholly
     // business, and anything outside 0–100 is refused rather than stored —

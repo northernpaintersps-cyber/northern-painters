@@ -17,8 +17,7 @@ import { invalidateTable } from '@/lib/queryKeys'
 import {
   genId, today, fmtCurrency, fmtDate, normaliseDate,
   findOverlappingLabour, findDuplicateMaterial, jobBillingType,
-  deriveScheduledDates, getJobScheduledDates, findCrew, crewLabel, ENTRY_BILLING_TYPES,
-} from '@/lib/utils'
+  deriveScheduledDates, getJobScheduledDates, findCrew, crewLabel, ENTRY_BILLING_TYPES, exToGST } from '@/lib/utils'
 import { workingDatesFrom } from '@/lib/derive'
 import { jobPhases, findPhaseByName } from '@/lib/phases'
 import { JOB_STATUSES, QUOTE_STATUSES } from '@/components/JobModal'
@@ -354,7 +353,7 @@ export function buildMaterial(ctx: WriteContext, r: MaterialRequest): Change {
   if (error) c.errors.push(error)
 
   // The form derives the trio this way; a figure off a receipt wins when given.
-  const gst = r.gst != null ? num(r.gst) : +(ex * 0.1).toFixed(2)
+  const gst = r.gst != null ? num(r.gst) : +exToGST(ex).toFixed(2)
 
   c.row = {
     id: genId('mat'),
@@ -418,7 +417,7 @@ export function buildExpense(
   if (ex <= 0) c.errors.push('The amount must be more than zero.')
   if (error) c.errors.push(error)
 
-  const gst = r.gst_applies === false ? 0 : +(ex * 0.1).toFixed(2)
+  const gst = r.gst_applies === false ? 0 : +exToGST(ex).toFixed(2)
   c.row = {
     id: genId('exp'),
     date,

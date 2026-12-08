@@ -10,6 +10,7 @@
 // captured from the old implementation.
 
 import type { BusinessSettings } from '@/pages/SettingsPage'
+import { incOf } from '@/lib/utils'
 
 export function defaultQuoteNo(): string {
   const d = new Date()
@@ -165,7 +166,7 @@ ${o.lines.map(l => `<tr><td>1</td><td>${esc(l.desc)}</td><td style="text-align:r
 <tfoot>
 <tr><td colspan="2"></td><td style="text-align:right;padding:7px 10px;border:1px solid #ddd;font-weight:700">Total ex GST</td><td class="tot-row">${money(exGST)}</td></tr>
 </tfoot></table>
-<div class="gst-note">Note: 10% GST to be added on top of the quoted price. Total inc. GST: <strong>${money(exGST * 1.1)}</strong></div>${o.biz?.quote_valid_days ? `
+<div class="gst-note">Note: 10% GST to be added on top of the quoted price. Total inc. GST: <strong>${money(incOf(exGST))}</strong></div>${o.biz?.quote_valid_days ? `
 <p style="font-size:11px;color:#666;margin-top:6px">This quotation is valid for ${o.biz.quote_valid_days} days from the date issued.</p>` : ''}
 <h2>Variations Clause</h2>
 <p>Any changes, additional works or variations requested by the client or builder will require a written variation order or revised quotation and may incur additional charges. Work will not proceed on variations until written approval is received.</p>

@@ -7,8 +7,7 @@ import JobPicker from '@/components/JobPicker'
 import { Input, Select, TextArea } from '@/components/ui/Field'
 import {
   fmtCurrency, fmtDate, genId, today, toNum, lineItemsOf,
-  findDuplicateMaterial, jobBillingType, type DuplicateHit, type InvoiceLineItem,
-} from '@/lib/utils'
+  findDuplicateMaterial, jobBillingType, type DuplicateHit, type InvoiceLineItem, incOf, exToGST } from '@/lib/utils'
 import { PAID_BY, isCashPaid } from '@/lib/cashBooks'
 import { NOT_BILLABLE } from '@/lib/utils'
 import { extractInvoice } from '@/lib/ai'
@@ -202,8 +201,8 @@ export default function Materials() {
       // Auto-calc GST and total from ex-GST
       if (k === 'cost_ex_gst') {
         const ex = parseFloat(v) || 0
-        next.gst = parseFloat((ex * 0.1).toFixed(2))
-        next.total_inc_gst = parseFloat((ex * 1.1).toFixed(2))
+        next.gst = parseFloat(exToGST(ex).toFixed(2))
+        next.total_inc_gst = parseFloat(incOf(ex).toFixed(2))
       }
       return next
     })

@@ -9,6 +9,8 @@ import { SUB_BY_KEY, type SubUnit } from './substrates'
 import { shrinkImage } from './image'
 import { pdfPageCount, pdfSubset, pdfChunks, PdfReadError } from './pdfPages'
 import { normaliseLineItems, reconcileGst, type InvoiceLineItem } from './utils'
+import { incOf } from '@/lib/utils'
+import { isOffBooksInvoice } from '@/lib/cashBooks'
 
 export type { InvoiceLineItem }
 
@@ -483,7 +485,8 @@ export async function reconcileBankStatement(
 
   const invSummary = ctx.invoices
     .filter(i => (i.agreed_ex_gst || 0) > 0)
-    .map(i => `Invoice ${i.id || '?'} — ${i.client} — $${money(i.total_inc_gst || (i.agreed_ex_gst || 0) * 1.1)} inc GST (received: $${money(i.received)})`)
+    .map(i => `Invoice ${i.id || '?'} — ${i.client} — $${money(i.total_inc_gst
+        || (isOffBooksInvoice(i) ? (i.agreed_ex_gst || 0) : incOf(i.agreed_ex_gst || 0)))} ${isOffBooksInvoice(i) ? '(off books)' : 'inc GST'} (received: $${money(i.received)})`)
     .join('\n')
 
   const matSummary = ctx.materials
