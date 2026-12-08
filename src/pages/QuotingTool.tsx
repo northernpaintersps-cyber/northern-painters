@@ -18,7 +18,9 @@ import {
   BENCHMARKS, coverageFor, serviceFor, serviceGroups, UNDERCOAT_PRODUCTS, matchProduct,
 } from '@/lib/quoteData'
 import { scopedKeys, phaseInScope, inScopeSteps, tickedUnmeasured } from '@/lib/processScope'
-import { partMaterials, partPaintTotal, paintLine } from '@/lib/partMaterials'
+import {
+  partMaterials, partPaintTotal, paintLine, allocateMaterials, type MatPins,
+} from '@/lib/partMaterials'
 import {
   SUBSTRATES, SUB_BY_KEY, emptySubstrates, normaliseSubstrates,
   substrateLines as buildSubLines, substrateTotals, subTotal, newSubLine,
@@ -327,6 +329,14 @@ export default function QuotingTool() {
   const [consNotes, setConsNotes] = useState('')
   const [consBusy, setConsBusy] = useState(false)
   const [extraMats, setExtraMats] = useState<ExtraMat[]>([])
+  /**
+   * Products allocated to one part by hand, product name -> part id.
+   *
+   * By default a product's cost follows the litres onto the surfaces that
+   * asked for it. That is right for paint on a wall and wrong for a tin
+   * bought for one part of the job, so this overrides it where you say so.
+   */
+  const [matPins, setMatPins] = useState<MatPins>({})
 
   // 6. Painters & logistics
   /**
@@ -668,21 +678,12 @@ export default function QuotingTool() {
       perLitre: perLitrePrice(p.price, p.size),
       cost: litreCost(p.litres, p.price, p.size),
     }))
-    // A product's cost, including the part-tin it was rounded up to, split
-    // across the substrates that called for it. Extra materials are not tied
-    // to a surface, so they stay out and are carried pro-rata like any other
-    // shared cost.
-    const byKey: Record<string, number> = {}
-    for (const r of rows) {
-      const mine = litresFor[r.product] ?? {}
-      const tot = Object.values(mine).reduce((a, b) => a + b, 0)
-      if (tot <= 0) continue
-      for (const [k, l] of Object.entries(mine)) byKey[k] = (byKey[k] ?? 0) + r.cost * (l / tot)
-    }
-    // litresFor comes out too: it is which surface asked for each litre, and
-    // that is what makes a per-part shopping list possible — see
-    // lib/partMaterials.
-    return { rows, byKey, litresFor, total: rows.reduce((s, r) => s + r.cost, 0) + extraMatTotal }
+    // litresFor comes out: it is which surface asked for each litre, and that
+    // is what both the per-part price and the per-part shopping list are built
+    // from — the attribution itself lives in lib/partMaterials, because a
+    // product can also be allocated to a part by hand. Extra materials are
+    // tied to no surface and stay out, carried like any other shared cost.
+    return { rows, litresFor, total: rows.reduce((s, r) => s + r.cost, 0) + extraMatTotal }
   }, [totals, substrates, biz, extraMatTotal, finishSpecs])
 
   /**
@@ -781,6 +782,17 @@ export default function QuotingTool() {
   ), [partSettings])
 
   /**
+   * How the materials money reaches the parts: by surface, or by hand.
+   *
+   * With nothing pinned this is the surface attribution the quote always
+   * used, to the cent, so turning none of this on changes no price.
+   */
+  const matAlloc = useMemo(
+    () => allocateMaterials(materials.rows, materials.litresFor, matPins,
+      splitParts.length ? splitParts.map(p => p.id) : undefined),
+    [materials.rows, materials.litresFor, matPins, splitParts])
+
+  /**
    * Each group costed from its own substrates, using the quote's own
    * percentages on its own base. The groups sum to what the quote charges
    * undivided, so turning the split on never changes the price.
@@ -790,7 +802,8 @@ export default function QuotingTool() {
     defs: splitParts,
     npByPart,
     labourByKey: byQty ? labourByKey : undefined,
-    materialsByKey: materials.byKey,
+    materialsByKey: matAlloc.byKey,
+    materialsByPart: matAlloc.byPart,
     processes, avgRate, weight: bookWeight, defaultNp: painters.length,
     pricing: {
       labourCost, materialsTotal: materials.total,
@@ -804,7 +817,7 @@ export default function QuotingTool() {
     },
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [substrates, splitBy, jobType, extraServices, splitParts, byQty, labourByKey,
-       materials.byKey, materials.total, processes, avgRate, bookWeight, labourCost, painters.length,
+       matAlloc, materials.total, processes, avgRate, bookWeight, labourCost, painters.length,
        adjLab, adjMat, contingency, waste, overheadPct, consEffective, consByPart,
        extraMatTotal, extraMatByPart, equipTotal, equipByPart,
        travelCost, estimate, pricingByPart, npByPart])
@@ -818,8 +831,8 @@ export default function QuotingTool() {
    */
   const partPaint = useMemo(
     () => partMaterials(materials.rows, materials.litresFor,
-      split.parts.map(p => ({ id: p.id, keys: p.keys }))),
-    [materials.rows, materials.litresFor, split.parts])
+      split.parts.map(p => ({ id: p.id, keys: p.keys })), matPins),
+    [materials.rows, materials.litresFor, split.parts, matPins])
 
   /** A locked price is for the whole job; the groups will not land on it. */
   const splitting = splitOn && split.parts.length > 1
@@ -1655,7 +1668,7 @@ export default function QuotingTool() {
   function captureState() {
     return {
       client, address, jobType, terms, substrates, prep, ceilingHeight, access,
-      coats, processes, prepLevels, consPrep, consTotal, consByPart, consNotes, extraMats,
+      coats, processes, prepLevels, consPrep, consTotal, consByPart, consNotes, extraMats, matPins,
       painters, travelKm, equip, siteNotes, logisticsNotes, estimate, lockedPrice, rooms,
       finishSpecs, priceMode, unitRates, extraServices,
       splitOn, splitBy, splitParts, scaleSplit, partSettings: livePartSettings,
@@ -1719,6 +1732,7 @@ export default function QuotingTool() {
     setConsPrep(d.consPrep ?? 'medium'); setConsTotal(d.consTotal ?? 0); setConsNotes(d.consNotes ?? '')
     setConsByPart(d.consByPart && typeof d.consByPart === 'object' ? d.consByPart : {})
     setExtraMats(d.extraMats ?? [])
+    setMatPins(d.matPins && typeof d.matPins === 'object' ? d.matPins : {})
     // Never zero painters — a build with no crew prices its labour at nothing
     // — but never the last build's crew either.
     setPainters(d.painters?.length ? d.painters : defaultPainters())
@@ -3231,19 +3245,54 @@ export default function QuotingTool() {
                                   the interior is finished, and a client who
                                   drops a part wants to know what comes off
                                   with it. */}
-                              {(partPaint.byPart[part.id]?.length ?? 0) > 0 && (
+                              {(materials.rows.length > 0 || (extraMatByPart[part.id] ?? 0) > 0) && (
                                 <div className="mt-1.5 border-t border-black/[0.06] pt-1.5">
                                   <div className="text-[10px] font-semibold text-[#666] uppercase tracking-wide mb-0.5">
                                     Paint for this part
                                   </div>
                                   <div className="flex flex-col gap-0.5">
-                                    {partPaint.byPart[part.id].map(pp => (
+                                    {(partPaint.byPart[part.id] ?? []).map(pp => (
                                       <div key={pp.product} className="flex items-baseline gap-2 text-[10px]">
-                                        <span className="flex-1 text-[#333]">{paintLine(pp)}</span>
+                                        <span className="flex-1 text-[#333]">
+                                          {paintLine(pp)}
+                                          {pp.pinned && (
+                                            <button
+                                              title="Allocated to this part by hand — put it back on its surfaces"
+                                              onClick={() => setMatPins(ps => {
+                                                const n = { ...ps }; delete n[pp.product]; return n
+                                              })}
+                                              className="ml-1 px-1 rounded bg-[#eef5ff] text-[#1e40af] hover:bg-[#dbeafe]">
+                                              all of it ×
+                                            </button>
+                                          )}
+                                        </span>
                                         <span className="tabular-nums text-[#666]">{fmtCurrency(pp.cost)}</span>
                                       </div>
                                     ))}
+                                    {!(partPaint.byPart[part.id] ?? []).length && (
+                                      <div className="text-[10px] text-[#666]">No paint priced against it.</div>
+                                    )}
                                   </div>
+                                  {/* A tin bought for one part of the job belongs
+                                      to it whole, whichever surfaces it went on.
+                                      Pinning moves the money between parts; it
+                                      never changes what the quote charges. */}
+                                  {materials.rows.length > 0 && (
+                                    <select value="" onChange={e => {
+                                      const product = e.target.value
+                                      if (product) setMatPins(ps => ({ ...ps, [product]: part.id }))
+                                    }}
+                                      className="mt-1 w-full px-1 py-0.5 text-[10px] border border-black/[0.15] rounded bg-white text-[#666]">
+                                      <option value="">Allocate a whole product to this part…</option>
+                                      {materials.rows.map(r => (
+                                        <option key={r.product} value={r.product}
+                                          disabled={matPins[r.product] === part.id}>
+                                          {r.product} — {fmtCurrency(r.cost)}
+                                          {matPins[r.product] === part.id ? ' (already)' : ''}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  )}
                                   {(extraMatByPart[part.id] ?? 0) > 0 && (
                                     <div className="text-[10px] text-[#666] mt-0.5">
                                       Plus {fmtCurrency(extraMatByPart[part.id])} of extra materials set

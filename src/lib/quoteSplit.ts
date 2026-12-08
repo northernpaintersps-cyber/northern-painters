@@ -94,6 +94,8 @@ export interface DirectCosts {
    * this, one of them pays for some of the other.
    */
   labourByPart: Record<string, number>
+  /** Materials pinned to a part by hand, rather than through its surfaces. */
+  materialsByPart: Record<string, number>
 }
 
 /** The pricing a part may decide for itself. Absent fields follow the quote. */
@@ -126,6 +128,8 @@ export function directCosts(input: {
   keys: string[]
   labourByKey?: Record<string, number>
   materialsByKey?: Record<string, number>
+  /** A product allocated to one part by hand. Its whole cost is that part's. */
+  materialsByPart?: Record<string, number>
   processes?: SplitProcess[]
   avgRate?: number
   weight?: Record<string, number>
@@ -149,7 +153,7 @@ export function directCosts(input: {
   keysByPart?: Record<string, string[]>
 }): DirectCosts {
   const {
-    keys, labourByKey, materialsByKey = {}, processes,
+    keys, labourByKey, materialsByKey = {}, materialsByPart = {}, processes,
     avgRate = 0, weight = {}, partIds, defaultNp = 1,
     npByPart, keysByPart,
   } = input
@@ -211,7 +215,7 @@ export function directCosts(input: {
   }
 
   for (const k of keys) materials[k] += Number(materialsByKey[k]) || 0
-  return { labour, materials, unattributedLabour, labourByPart }
+  return { labour, materials, unattributedLabour, labourByPart, materialsByPart }
 }
 
 // ── The preset arrangements ─────────────────────────────────
@@ -340,7 +344,12 @@ export function priceGroups(
   const labOf = (d: PartDef) =>
     d.keys.reduce((t, k) => t + (direct.labour[k] ?? 0), 0)
     + (direct.labourByPart?.[d.id] ?? 0)
-  const matOf = (d: PartDef) => d.keys.reduce((t, k) => t + (direct.materials[k] ?? 0), 0)
+  // Pinned materials are the part's own in exactly the way pinned labour is:
+  // waste applies to them, a hand-set materials total scales them by the same
+  // ratio, and they sit in the part's share of the shared costs.
+  const matOf = (d: PartDef) =>
+    d.keys.reduce((t, k) => t + (direct.materials[k] ?? 0), 0)
+    + (direct.materialsByPart?.[d.id] ?? 0)
 
   // Phase labour that belongs to no surface is part of the job and has to be
   // carried; it rides with the shared costs rather than vanishing.
@@ -482,6 +491,8 @@ export function splitQuote(input: {
   defs?: PartDef[]
   labourByKey?: Record<string, number>
   materialsByKey?: Record<string, number>
+  /** A product allocated to one part by hand. */
+  materialsByPart?: Record<string, number>
   processes?: SplitProcess[]
   avgRate?: number
   weight?: Record<string, number>
@@ -500,6 +511,7 @@ export function splitQuote(input: {
     keys,
     labourByKey: input.labourByKey,
     materialsByKey: input.materialsByKey,
+    materialsByPart: input.materialsByPart,
     processes: input.processes,
     avgRate: input.avgRate,
     weight: input.weight,
