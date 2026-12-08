@@ -34,6 +34,8 @@ export interface PartPaint {
   litres: number
   /** This part's share of the product's cost, part-tin included. */
   cost: number
+  /** Allocated to this part by hand rather than by its surfaces. */
+  pinned?: boolean
 }
 
 export interface PartMaterials {
@@ -54,7 +56,9 @@ const r2 = (n: number) => Math.round(n * 100) / 100
  */
 export function partMaterials(
   rows: MatRow[], litresFor: LitresFor, defs: { id: string; keys: string[] }[],
+  pins?: MatPins,
 ): PartMaterials {
+  const partIds = defs.map(d => d.id)
   const owner = new Map<string, string>()
   for (const d of defs) for (const k of d.keys) if (!owner.has(k)) owner.set(k, d.id)
 
@@ -65,6 +69,18 @@ export function partMaterials(
     const mine = litresFor[row.product] ?? {}
     const total = Object.values(mine).reduce((a, b) => a + b, 0)
     if (total <= 0) continue
+
+    // Pinned by hand: the whole tin is that part's, and it appears nowhere
+    // else — not in another part, and not in the unassigned list, which is
+    // the point of pinning a product bought for one part of the job.
+    const pin = pinnedTo(row.product, pins, partIds)
+    if (pin) {
+      byPart[pin]?.push({
+        product: row.product, size: row.size,
+        litres: r2(row.litres), cost: r2(row.cost), pinned: true,
+      })
+      continue
+    }
 
     // One bucket per part for this product, so a part that paints three
     // substrates with the same product gets one line rather than three.
@@ -101,3 +117,64 @@ export const partPaintTotal = (list: PartPaint[] | undefined): number =>
 /** One line of a part's shopping list, for the estimate text and the clipboard. */
 export const paintLine = (p: PartPaint): string =>
   `${p.product} (${p.size}): ${p.litres.toFixed(1)}L`
+
+// ── Allocating a product by hand ────────────────────────────
+//
+// The litres rule above is right for paint that goes on a surface, and wrong
+// for the tin you bought for one part of the job and nowhere else. A sealer
+// bought for the exterior render reads as "render", and if a little of the
+// same product went on an interior feature wall the cost follows the litres
+// across both parts — correct arithmetically, useless if the exterior is a
+// separate order on a separate day paid for by a separate deposit.
+//
+// So a product can be pinned to a part. A pinned product is that part's
+// whole tin: all of its litres and all of its cost, including the part-tin,
+// regardless of which surfaces asked for it. Nothing else changes — the
+// unpinned products still split by litres, and the parts still sum to the
+// quote's own materials figure, because pinning moves money between parts
+// rather than into or out of the job.
+
+/** product name -> part id, set by hand. Overrides what the surfaces say. */
+export type MatPins = Record<string, string>
+
+/** The pin on a product, if it names a part that still exists. */
+const pinnedTo = (
+  product: string, pins: MatPins | undefined, partIds: string[] | undefined,
+): string | null => {
+  const id = String(pins?.[product] ?? '').trim()
+  if (!id) return null
+  // A pin left behind by a deleted part falls back to the surfaces rather
+  // than taking its money out of every part's price.
+  return !partIds || partIds.includes(id) ? id : null
+}
+
+export interface MatAllocation {
+  /** Surface-attributed cost of the products nobody pinned. */
+  byKey: Record<string, number>
+  /** Whole cost of each pinned product, against the part it was pinned to. */
+  byPart: Record<string, number>
+}
+
+/**
+ * Split the materials money into the two ways a part can come to carry it.
+ *
+ * With no pins, `byKey` is exactly the surface attribution the quote always
+ * used and `byPart` is empty — which is what keeps an unpinned quote pricing
+ * to the cent as it did before any of this existed.
+ */
+export function allocateMaterials(
+  rows: MatRow[], litresFor: LitresFor, pins?: MatPins, partIds?: string[],
+): MatAllocation {
+  const byKey: Record<string, number> = {}
+  const byPart: Record<string, number> = {}
+
+  for (const row of rows ?? []) {
+    const pin = pinnedTo(row.product, pins, partIds)
+    if (pin) { byPart[pin] = (byPart[pin] ?? 0) + row.cost; continue }
+    const mine = litresFor[row.product] ?? {}
+    const tot = Object.values(mine).reduce((a, b) => a + b, 0)
+    if (tot <= 0) continue
+    for (const [k, l] of Object.entries(mine)) byKey[k] = (byKey[k] ?? 0) + row.cost * (l / tot)
+  }
+  return { byKey, byPart }
+}
