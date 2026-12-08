@@ -293,7 +293,7 @@ export default function Tax() {
     try {
       const text = await file.text()
       setRecon(await reconcileBankStatement(apiKey, text, {
-        invoices, materials, expenses,
+        invoices, materials, expenses, cashJobIds,
         companyName: biz?.company_name, abn: biz?.abn,
       }))
     } catch (err: any) {

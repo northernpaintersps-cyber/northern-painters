@@ -12,6 +12,7 @@ import {
   isCashJob, jobTotal, gstLabel, localDate,
 } from '@/lib/utils'
 import { billingBasis } from '@/lib/jobBilling'
+import { gstFreeSchedule } from '@/lib/cashBooks'
 import { invoiceForMilestone, milestoneStanding, type MilestoneStanding } from '@/lib/scheduled'
 import { Plus, Loader2, Trash2, Copy, Check, Banknote } from 'lucide-react'
 import { useBusinessSettings } from '@/pages/SettingsPage'
@@ -117,7 +118,7 @@ export default function Payments() {
     const sched = ms.reduce((b, m) => b + (m.amount || 0), 0)
     const job = jobs.find(j => j.id === s.id)
     const isFixed = billingBasis(job) === 'fixed'
-    const noGst = isCashJob(job) || ms.some(m => m.gstFree)
+    const noGst = gstFreeSchedule(s, ms, job)
     const value = noGst ? (s.amount || 0) : jobTotal(job, s.amount || 0)
     const target = isFixed ? value : sched
     acc.value += value
@@ -194,11 +195,12 @@ export default function Payments() {
   async function addAddOn(s: Row, addOn: { id: string; description: string; amountExGST: number }) {
     const ms = msOf(s)
     const job = jobs.find(j => j.id === s.id)
-    const noGst = isCashJob(job) || ms.some(m => m.gstFree)
+    const noGst = gstFreeSchedule(s, ms, job)
     ms.push({
       label: `Add-on — ${addOn.description}`,
       pct: 0,
-      amount: Math.round(addOn.amountExGST * (noGst ? 1 : 1.1)),
+      amount: noGst ? Math.round(addOn.amountExGST * 100) / 100
+        : jobTotal(job, addOn.amountExGST),
       dueDate: '', received: false, receivedDate: '',
       ...(noGst ? { gstFree: true } : {}),
       // Which add-on this came from, so it is only ever added once.
@@ -248,7 +250,7 @@ export default function Payments() {
         : 'All received!')
       return
     }
-    const msg = crewPaymentReminder(s, next, biz)
+    const msg = crewPaymentReminder(s, next, biz, jobs.find(j => j.id === s.id))
     try { await navigator.clipboard.writeText(msg); alert('Copied!') }
     catch { prompt('Copy:', msg) }
   }
@@ -300,8 +302,7 @@ export default function Payments() {
         // A fixed quote has to add up to the contract; an estimate is open-ended,
         // so the final total does not have to match what was estimated.
         const isFixed = billingBasis(job) === 'fixed'
-        // The job says so, or the schedule was built without GST.
-        const cash = isCashJob(job) || ms.some(m => m.gstFree)
+        const cash = gstFreeSchedule(s, ms, job)
         const contractIncGST = cash ? (s.amount || 0) : jobTotal(job, s.amount || 0)
         // Progress is measured against the contract on a fixed job, and against
         // what has actually been scheduled on an estimate.

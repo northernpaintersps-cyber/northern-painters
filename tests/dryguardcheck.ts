@@ -107,8 +107,20 @@ one('Field is defined once', /function Field\(|const Field = \(/, ['src/componen
 // cash job. Every hand-written 1.1 or 0.1 is a place a cash job is charged
 // tax it does not owe, so these are behaviour and come down one at a time
 // with a test each, not in a sweep.
+//
+// The first version of this rule only looked for `* 1.1`, `/ 1.1` and
+// `* 0.1`, and so walked straight past the one that was actually wrong:
+//
+//     amount: Math.round(addOn.amountExGST * (noGst ? 1 : 1.1))
+//
+// where the factor hides behind a ternary. A GST factor reached through `:`
+// or `?` is the same bug as one reached through `*`, so the rule now catches
+// an operand in any of those positions.
+//
+// `0.1` on its own is left alone past `*`: a configurable `gstRate = 0.1`
+// default is legitimate, and so are `step=\"0.1\"` and a rounding tolerance.
 const GST_OK = ['src/lib/utils.ts', 'src/lib/cashSplit.ts', 'src/lib/gstEntry.ts']
-one('GST is never written out by hand', /\* 1\.1\b|\/ 1\.1\b|\* 0\.1\b/, GST_OK)
+one('GST is never written out by hand', /[*\/:?]\s*1\.1\b|\*\s*0\.1\b/, GST_OK)
 
 // ── The data table ──────────────────────────────────────────
 // The shell 24 times, the header cell's eleven classes 17 times, the row 28.

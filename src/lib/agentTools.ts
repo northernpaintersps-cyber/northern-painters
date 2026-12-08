@@ -407,7 +407,14 @@ export function buildTools(ctx: ToolContext): AgentTool[] {
         if (i.kind === 'invoice_reminder') {
           const inv = (await load('np_invoices')).find(x => String(x.id) === String(i.invoice_id))
           if (!inv) throw new Error(`No invoice ${i.invoice_id}.`)
-          text = invoiceReminder(inv, calcOwed(inv), ctx.biz)
+          // The invoice's job decides whether the figure carries GST, and an
+          // invoice raised before its job was marked Cash does not say so
+          // itself. A missing job is not an error here — the reminder is still
+          // worth drafting, it just falls back to the invoice's own flag.
+          const invJob = inv.job_id
+            ? (await load('np_jobs')).find(j => String(j.id) === String(inv.job_id))
+            : null
+          text = invoiceReminder(inv, calcOwed(inv), ctx.biz, invJob)
           label = `reminder for invoice ${inv.id}`
         } else {
           const job = await jobOf(i.job_id)

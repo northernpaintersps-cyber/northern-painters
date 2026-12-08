@@ -10,7 +10,7 @@ import { shrinkImage } from './image'
 import { pdfPageCount, pdfSubset, pdfChunks, PdfReadError } from './pdfPages'
 import { normaliseLineItems, reconcileGst, type InvoiceLineItem } from './utils'
 import { incOf } from '@/lib/utils'
-import { isOffBooksInvoice } from '@/lib/cashBooks'
+import { offBooksInvoice } from '@/lib/cashBooks'
 
 export type { InvoiceLineItem }
 
@@ -476,6 +476,16 @@ export interface ReconContext {
   expenses: Array<Record<string, any>>
   companyName?: string
   abn?: string
+  /**
+   * Ids of the jobs marked Cash.
+   *
+   * Without it, only an invoice's own off-books flag can say that a figure
+   * carries no GST, and that flag is absent on every invoice raised before
+   * its job was marked Cash. The model would then be handed a GST-inclusive
+   * total for income that never carried GST, and asked to reconcile it
+   * against a bank line that does not match it.
+   */
+  cashJobIds?: Set<string> | null
 }
 
 export async function reconcileBankStatement(
@@ -485,8 +495,13 @@ export async function reconcileBankStatement(
 
   const invSummary = ctx.invoices
     .filter(i => (i.agreed_ex_gst || 0) > 0)
-    .map(i => `Invoice ${i.id || '?'} — ${i.client} — $${money(i.total_inc_gst
-        || (isOffBooksInvoice(i) ? (i.agreed_ex_gst || 0) : incOf(i.agreed_ex_gst || 0)))} ${isOffBooksInvoice(i) ? '(off books)' : 'inc GST'} (received: $${money(i.received)})`)
+    .map(i => {
+      const noGst = offBooksInvoice(i, ctx.cashJobIds)
+      const total = i.total_inc_gst
+        || (noGst ? (i.agreed_ex_gst || 0) : incOf(i.agreed_ex_gst || 0))
+      return `Invoice ${i.id || '?'} — ${i.client} — $${money(total)}`
+        + ` ${noGst ? '(off books)' : 'inc GST'} (received: $${money(i.received)})`
+    })
     .join('\n')
 
   const matSummary = ctx.materials

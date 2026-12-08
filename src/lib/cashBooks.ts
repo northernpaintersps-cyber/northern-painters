@@ -28,6 +28,8 @@
 //
 // Pure — no hooks, no Supabase.
 
+import { isCashJob } from './utils'
+
 export const PAID_BY = ['Bank', 'Card', 'Cash'] as const
 export type PaidBy = typeof PAID_BY[number]
 
@@ -85,6 +87,48 @@ export const offBooksInvoice = (
 ): boolean =>
   isOffBooksInvoice(inv) ||
   (!!inv?.job_id && !!cashJobIds && cashJobIds.has(inv.job_id))
+
+/**
+ * No GST on this invoice.
+ *
+ * The invoice's own flag, or the job it belongs to being a cash job.
+ *
+ * The flag alone is not enough. It is written when the invoice is raised, so
+ * an invoice raised before its job was marked Cash carries nothing, and a
+ * figure built from the flag alone told that client a GST-inclusive total for
+ * work that was never going to carry GST.
+ *
+ * This is the same rule as offBooksInvoice, for a caller holding the one job
+ * rather than a set of ids.
+ */
+export const gstFreeInvoice = (
+  inv: { extra?: any } | null | undefined,
+  job?: { on_books?: string | null } | null,
+): boolean => isOffBooksInvoice(inv) || isCashJob(job)
+
+/**
+ * No GST on this pay schedule.
+ *
+ * The schedule's flag, any milestone's flag, or the job being cash. All three
+ * are needed because the flag is written when the schedule is BUILT:
+ *
+ *   · a schedule saved before its job was marked Cash has no flag anywhere;
+ *   · buildMS writes the flag per milestone, so an older schedule may carry
+ *     it on the milestones and not on the row;
+ *   · a schedule saved before the flag existed at all has neither, and only
+ *     the job can say.
+ *
+ * One test, so a card, a total and a message cannot disagree about whether
+ * the same schedule carries GST.
+ */
+export const gstFreeSchedule = (
+  schedule: { gstFree?: boolean } | null | undefined,
+  milestones?: { gstFree?: boolean }[] | null,
+  job?: { on_books?: string | null } | null,
+): boolean =>
+  schedule?.gstFree === true
+  || !!milestones?.some(m => m?.gstFree === true)
+  || isCashJob(job)
 
 /** What a labour row cost, however it is recorded. */
 export const labourCost = (l: Row) => n(l.cost) || n(l.hours) * n(l.rate)

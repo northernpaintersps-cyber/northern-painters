@@ -9,7 +9,7 @@
 // from wherever you normally would.
 
 import { fmtCurrency, jobTotal, isCashJob } from '@/lib/utils'
-import { isOffBooksInvoice } from '@/lib/cashBooks'
+import { gstFreeInvoice, gstFreeSchedule } from '@/lib/cashBooks'
 import type { Milestone } from '@/lib/utils'
 
 type JobLike = Record<string, any>
@@ -52,14 +52,23 @@ export function quoteFollowUp(j: JobLike): string {
   ].join('\n')
 }
 
-/** Asking a client for money that is owed on an invoice. */
-export function invoiceReminder(inv: JobLike, owed: number, biz?: BizLike): string {
+/**
+ * Asking a client for money that is owed on an invoice.
+ *
+ * `job` is optional only because not every caller has it to hand. Pass it
+ * whenever you can: without it the invoice's own off-books flag is the only
+ * thing that can say there is no GST, and that flag is absent on every
+ * invoice raised before its job was marked Cash.
+ */
+export function invoiceReminder(
+  inv: JobLike, owed: number, biz?: BizLike, job?: JobLike | null,
+): string {
   return [
     `Hi ${inv.client || 'there'},`,
     '',
     `A reminder about invoice ${inv.id || ''}${inv.date ? ` dated ${inv.date}` : ''}.`,
     '',
-    `Outstanding: ${fmtCurrency(owed)}${gstSuffix(isOffBooksInvoice(inv))}`,
+    `Outstanding: ${fmtCurrency(owed)}${gstSuffix(gstFreeInvoice(inv, job))}`,
     ...(inv.due_date ? [`Due: ${inv.due_date}`] : []),
     '',
     ...(biz?.bsb ? [`BSB: ${biz.bsb}`] : []),
@@ -74,16 +83,22 @@ export function invoiceReminder(inv: JobLike, owed: number, biz?: BizLike): stri
   ].join('\n')
 }
 
-/** Telling crew what they are owed on a payment schedule. */
+/**
+ * Telling crew what they are owed on a payment schedule.
+ *
+ * `job` is optional for the same reason as on invoiceReminder, and matters
+ * for the same reason: a schedule built before its job was marked Cash
+ * carries no GST-free flag of its own.
+ */
 export function crewPaymentReminder(
-  schedule: JobLike, next: Milestone, biz?: BizLike,
+  schedule: JobLike, next: Milestone, biz?: BizLike, job?: JobLike | null,
 ): string {
   return [
     `Hi ${schedule.worker || 'there'},`,
     '',
     'Payment reminder:',
     `${next.label}: ${fmtCurrency(next.amount)}`
-      + gstSuffix(schedule.gstFree === true || (next as any).gstFree === true)
+      + gstSuffix(gstFreeSchedule(schedule, [next as any], job))
       + `${next.dueDate ? `\nDue: ${next.dueDate}` : ''}`,
     '',
     ...(biz?.bsb ? [`BSB: ${biz.bsb}`] : []),
