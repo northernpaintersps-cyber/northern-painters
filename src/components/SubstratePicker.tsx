@@ -6,7 +6,11 @@ import {
   type SubEntry, type SubGroup,
 } from '@/lib/substrates'
 import { APP_OPTS, FINISH_OPTS } from '@/lib/quoteData'
-import { Trash2, SlidersHorizontal } from 'lucide-react'
+import { Trash2, SlidersHorizontal, Copy, Plus } from 'lucide-react'
+import NewSubstrate from '@/components/NewSubstrate'
+import {
+  useSubstrateCatalogue, draftFrom, blankDraft, type SubstrateDraft,
+} from '@/lib/useSubstrateCatalogue'
 
 /**
  * The substrate checklist, shared by the site visit and the quote builder so
@@ -16,7 +20,7 @@ import { Trash2, SlidersHorizontal } from 'lucide-react'
  */
 export default function SubstratePicker({
   value, onChange, groups = GROUPS, showCoating = false, highlight = '', mixed = false,
-  parts, onAssignPart,
+  parts, onAssignPart, editable = false,
 }: {
   value: Record<string, SubEntry>
   onChange: (next: Record<string, SubEntry>) => void
@@ -42,6 +46,13 @@ export default function SubstratePicker({
    */
   parts?: { id: string; label: string; keys: string[] }[]
   onAssignPart?: (key: string, partId: string) => void
+  /**
+   * Add a substrate to the catalogue from here, by copying a row or from
+   * blank. On in the quote builder, because that is where you find out one is
+   * missing — but it writes to the same settings record Settings does, so what
+   * you add is a substrate everywhere, not a one-off line on this quote.
+   */
+  editable?: boolean
 }) {
   const [openCoat, setOpenCoat] = useState<Set<string>>(new Set())
   const [openLine, setOpenLine] = useState<Set<string>>(new Set())
@@ -51,6 +62,11 @@ export default function SubstratePicker({
   const toggleCoat = (key: string) => setOpenCoat(o => {
     const n = new Set(o); n.has(key) ? n.delete(key) : n.add(key); return n
   })
+
+  // The catalogue write path. Mounted whether or not `editable` is set — a
+  // hook cannot be conditional — but it only reads a cached query until used.
+  const cat = useSubstrateCatalogue()
+  const [draft, setDraft] = useState<{ d: SubstrateDraft; at: SubGroup; from?: string } | null>(null)
 
   const setEntry = (key: string, patch: Partial<SubEntry>) =>
     onChange({ ...value, [key]: { ...value[key], ...patch } })
@@ -79,6 +95,21 @@ export default function SubstratePicker({
 
   const delLine = (key: string, lineId: string) =>
     setEntry(key, { lines: value[key].lines.filter(l => l.id !== lineId) })
+
+  /** Saved, then ticked with an empty line — you added it in order to measure it. */
+  async function saveDraft() {
+    if (!draft) return
+    try {
+      const key = await cat.add(draft.d)
+      onChange({ ...value, [key]: { inc: true, lines: [newSubLine()] } })
+      setDraft(null)
+    } catch { /* the message is shown on the form */ }
+  }
+
+  const openCopy = (key: string) => {
+    const d = draftFrom(key)
+    if (d) setDraft({ d, at: d.group, from: d.label })
+  }
 
   return (
     <div>
@@ -139,6 +170,16 @@ export default function SubstratePicker({
                       className="text-[10px] font-semibold text-[#92400e] bg-[#fef3c7] rounded-[5px] px-1.5 py-0.5 whitespace-nowrap">
                       mixed coats
                     </span>
+                  )}
+                  {/* Copy this substrate into one of your own. Always visible,
+                      not on hover: on a phone there is no hover, and this list
+                      is read on one. */}
+                  {editable && (
+                    <button onClick={() => openCopy(s.key)}
+                      title={`Add a substrate of your own, starting from ${s.label}`}
+                      className="px-2 py-1 rounded-[7px] border border-black/20 text-[#666] hover:text-[#2563eb] hover:border-[#2563eb]">
+                      <Copy size={12} />
+                    </button>
                   )}
                   {entry.inc && (
                     <button onClick={() => addLine(s.key)}
@@ -288,6 +329,18 @@ export default function SubstratePicker({
               </div>
             )
           })}
+
+          {editable && (draft?.at === group ? (
+            <NewSubstrate draft={draft.d} copiedFrom={draft.from}
+              saving={cat.saving} error={cat.ready ? cat.error : 'Settings have not loaded yet'}
+              onChange={d => setDraft({ ...draft, d })}
+              onSave={saveDraft} onCancel={() => setDraft(null)} />
+          ) : (
+            <button onClick={() => setDraft({ d: blankDraft(group), at: group })}
+              className="w-full border border-dashed border-[#2563eb] border-t-0 px-3 py-1.5 text-[11px] text-[#2563eb] font-semibold flex items-center justify-center gap-1">
+              <Plus size={12} /> New {group.toLowerCase()} substrate
+            </button>
+          ))}
         </div>
       ))}
     </div>

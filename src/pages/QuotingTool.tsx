@@ -2441,9 +2441,11 @@ export default function QuotingTool() {
             <div className="text-[11px] text-[#666] mb-2.5">
               Tick what's in scope, then add a line per type — pick a preset or enter your own,
               so French, solid and panel doors can be priced separately. This is the same list the
-              site visit uses, so a visit's takeoff lands here unchanged.
+              site visit uses, so a visit's takeoff lands here unchanged. Something missing? Copy a
+              row with the copy button, or add one at the end of its group — it joins your
+              catalogue for good.
             </div>
-            <SubstratePicker value={substrates} onChange={setSubstrates} showCoating highlight={highlightKey}
+            <SubstratePicker value={substrates} onChange={setSubstrates} showCoating editable highlight={highlightKey}
               mixed={isMixed}
               parts={splitOn ? splitParts : undefined}
               onAssignPart={(key, partId) => setSplitParts(ps => assignKey(ps, key, partId))}

@@ -14,6 +14,7 @@ import {
   BUILTIN_SUBSTRATES, SUBSTRATES, AREA_PER_UNIT, reindexSubstrates,
   GROUPS, type Substrate, type SubGroup, type SubUnit,
 } from '@/lib/substrates'
+import { SUB_BY_KEY } from '@/lib/substrates'
 import { PROD_RATES } from '@/lib/quoteData'
 import { COUNT_DEFS, rebuildTakeoffSchema } from '@/lib/takeoffSchema'
 
@@ -161,3 +162,39 @@ export function missingRates(c: CustomSubstrate): string[] {
 
 /** True once SUBSTRATES holds nothing but the shipped list. */
 export const noCustoms = (): boolean => SUBSTRATES.length === BUILTIN_SUBSTRATES.length
+
+/** A new substrate before it has a key: everything the form collects. */
+export type SubstrateDraft = Omit<CustomSubstrate, 'key'>
+
+export const blankDraft = (group: SubGroup = 'Interior'): SubstrateDraft => ({
+  label: '', unit: 'sqm', group,
+  paint: '', method: '', finish: '',
+  areaPerUnit: null, hoursPerUnit: null, typeOpts: [],
+})
+
+/**
+ * A draft that copies an existing substrate, shipped or your own.
+ *
+ * The rates come from the live maps rather than from the Substrate record,
+ * which does not hold them — so a copy of Weatherboards starts with
+ * weatherboard hours, which is the entire point of copying one. The label is
+ * left as the original's, for you to type over: a name is the one thing a
+ * copy must not inherit unchanged.
+ */
+export function draftFrom(key: string): SubstrateDraft | null {
+  const s = SUB_BY_KEY[key]
+  if (!s) return null
+  return {
+    label: s.label,
+    unit: s.unit,
+    group: s.group,
+    // The stored blank reads as this sentence once registered; copying the
+    // sentence back into a draft would make it look like a real product.
+    paint: s.paint === 'Priced on the quote' && isCustomKey(key) ? '' : s.paint,
+    method: s.defMethod,
+    finish: s.defFinish,
+    areaPerUnit: AREA_PER_UNIT[key] ?? defaultArea(s.unit),
+    hoursPerUnit: PROD_RATES[key] ?? null,
+    typeOpts: [...(s.typeOpts ?? [])],
+  }
+}
