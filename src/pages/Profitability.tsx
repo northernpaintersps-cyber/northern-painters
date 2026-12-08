@@ -9,6 +9,7 @@ import { billedExGST } from '@/lib/cashSplit'
 import { jobProfit, byJob } from '@/lib/jobBilling'
 import { useBusinessSettings } from '@/pages/SettingsPage'
 import { Loader2, X } from 'lucide-react'
+import { SURFACE } from '@/components/ui/Card'
 
 const JS_OPTS = ['Not Started','Scheduled','In Progress','Hourly Rate Accepted','Finished','Closed']
 
@@ -134,7 +135,7 @@ export default function Profitability() {
         ))}
       </div>
 
-      <div className="bg-white border border-black/[0.12] rounded-xl px-3.5 py-3 mb-2.5">
+      <div className={`${SURFACE} px-3.5 py-3 mb-2.5`}>
         <div className="flex gap-2 flex-wrap items-center">
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 Search client, job ID…"
             className="flex-[2] min-w-[160px] px-2.5 py-2 text-[13px] bg-white border border-black/20 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500" />
@@ -158,7 +159,7 @@ export default function Profitability() {
         </div>
       </div>
 
-      <div className="bg-white border border-black/[0.12] rounded-xl overflow-hidden">
+      <div className={`${SURFACE} overflow-hidden`}>
         <div className="overflow-auto max-h-[70vh]">
           <table className="w-full border-collapse text-[12.5px]">
             <thead>

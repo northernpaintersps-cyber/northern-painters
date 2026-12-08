@@ -20,6 +20,7 @@ import {
   Landmark, Upload, X, Scale,
 } from 'lucide-react'
 import { useBusinessSettings } from '@/pages/SettingsPage'
+import { SURFACE, PLAIN_BTN } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -160,7 +161,7 @@ function PositionTab({ pos, assets, year, biz }: {
         {tile('Net position', fmtCurrency(pos.net), pos.net >= 0 ? '#16a34a' : '#dc2626')}
       </div>
 
-      <div className="bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5">
+      <div className={`${SURFACE} p-4 mb-3.5`}>
         <h2 className="text-sm font-bold mb-1">Position — {fmtD2(today())}</h2>
         <div className="text-[11px] text-[#666] mb-3.5">
           {biz?.company_name || 'Northern Painters'}{biz?.abn ? ` · ABN ${biz.abn}` : ''}
@@ -208,7 +209,7 @@ function PositionTab({ pos, assets, year, biz }: {
       </div>
 
       {pos.invoices.length > 0 && (
-        <div className="bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5">
+        <div className={`${SURFACE} p-4 mb-3.5`}>
           <div className="text-[13px] font-bold mb-2.5">Outstanding invoices — oldest first</div>
           <div className="overflow-x-auto">
             <table className="w-full text-[13px]" style={{ borderCollapse: 'collapse' }}>
@@ -589,7 +590,7 @@ h1{font-size:18px;margin-bottom:4px}h2{font-size:14px;margin:16px 0 8px;border-b
 
   const [qFrom, qTo] = quarterRange(year, quarter)
   const fmtD = (d: string) => new Date(d + 'T00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
-  const BTN = 'px-2.5 py-1.5 text-[13px] bg-white border border-black/20 rounded-lg hover:bg-[#f5f4f0]'
+  const BTN = PLAIN_BTN
 
   return (
     <div className="p-5">
@@ -678,7 +679,7 @@ h1{font-size:18px;margin-bottom:4px}h2{font-size:14px;margin:16px 0 8px;border-b
           </div>
 
           <div id="tax-bas-detail">
-            <div className="bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5">
+            <div className={`${SURFACE} p-4 mb-3.5`}>
               <h2 className="text-sm font-bold mb-3">BAS Summary — {quarterLabel(year, quarter)}</h2>
               <div className="text-[11px] text-[#666] mb-3">
                 Period: {new Date(qFrom + 'T00:00').toLocaleDateString('en-AU')} to {new Date(qTo + 'T00:00').toLocaleDateString('en-AU')}
@@ -721,7 +722,7 @@ h1{font-size:18px;margin-bottom:4px}h2{font-size:14px;margin:16px 0 8px;border-b
           </div>
 
           <div id="tax-pl-detail">
-            <div className="bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5">
+            <div className={`${SURFACE} p-4 mb-3.5`}>
               <h2 className="text-sm font-bold mb-1">Profit &amp; Loss Statement — FY {fyLabel(year)}</h2>
               <div className="text-[11px] text-[#666] mb-3.5">
                 1 July {year - 1} to 30 June {year} · {biz?.company_name || 'Northern Painters'}
@@ -739,7 +740,7 @@ h1{font-size:18px;margin-bottom:4px}h2{font-size:14px;margin:16px 0 8px;border-b
       )}
 
       {/* Bank reconciliation */}
-      <div className="bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5">
+      <div className={`${SURFACE} p-4 mb-3.5`}>
         <div className="flex justify-between items-center mb-2 flex-wrap gap-2">
           <div className="text-[13px] font-bold flex items-center gap-1.5">
             <Landmark size={14} /> Bank reconciliation
@@ -763,7 +764,7 @@ h1{font-size:18px;margin-bottom:4px}h2{font-size:14px;margin:16px 0 8px;border-b
       </div>
 
       {/* Xero export */}
-      <div className="bg-white border border-black/[0.12] rounded-xl p-4">
+      <div className={`${SURFACE} p-4`}>
         <div className="flex justify-between items-center mb-2 flex-wrap gap-2">
           <div className="text-[13px] font-bold flex items-center gap-1.5"><FileSpreadsheet size={14} /> Xero Export</div>
           <span className="text-[11px] text-[#666]">Compatible CSV for Xero import</span>
@@ -787,7 +788,7 @@ h1{font-size:18px;margin-bottom:4px}h2{font-size:14px;margin:16px 0 8px;border-b
       </div>
 
       {/* AI bank reconciliation */}
-      <div className="bg-white border border-black/[0.12] rounded-xl p-4 mt-3.5">
+      <div className={`${SURFACE} p-4 mt-3.5`}>
         <div className="flex justify-between items-center mb-2 flex-wrap gap-2">
           <div className="text-[13px] font-bold flex items-center gap-1.5"><Landmark size={14} /> Bank Reconciliation</div>
           <span className="text-[11px] text-[#666]">AI-powered matching</span>

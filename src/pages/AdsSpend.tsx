@@ -7,6 +7,7 @@ import { Input, Select } from '@/components/ui/Field'
 import { fmtCurrency, genId, today, normaliseDate } from '@/lib/utils'
 import { Plus, Loader2, Trash2, TrendingUp } from 'lucide-react'
 import { invalidateTable } from '../lib/queryKeys'
+import { Surface as Card, CT_BASE } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -60,10 +61,7 @@ function useDel() {
   })
 }
 
-function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <div className={`bg-white border border-black/[0.12] rounded-xl ${className}`}>{children}</div>
-}
-const CT = 'text-[13px] font-bold mb-3'
+const CT = `${CT_BASE} mb-3`
 
 export default function AdsSpend() {
   const { data: ads = [], isLoading } = useTable('np_ads_spend')

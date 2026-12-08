@@ -33,6 +33,7 @@ import { isOffBooksInvoice } from '@/lib/cashBooks'
 import { cashPartEx, billedExGST, billedIncGST, applyCash, hasCashPart } from '@/lib/cashSplit'
 import { STRUCTURES, buildMS, scheduleRowFor, hasSchedule } from '@/lib/paySchedule'
 import { SyncedInput } from '@/components/ui/SyncedInput'
+import { Surface as Card, ICON_BTN } from '@/components/ui/Card'
 
 type Invoice = Record<string, any>
 
@@ -159,11 +160,8 @@ function emptyForm(): Invoice {
 }
 
 const II = 'border-none bg-transparent text-[12.5px] w-full focus:outline-none focus:bg-blue-50/60 rounded px-0.5'
-const BTN = 'ml-1 px-1.5 py-1 rounded-md bg-white border border-black/20 hover:bg-[#f5f4f0] align-middle inline-flex items-center gap-1 text-[11px]'
+const BTN = `${ICON_BTN} inline-flex items-center gap-1 text-[11px]`
 
-function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <div className={`bg-white border border-black/[0.12] rounded-xl ${className}`}>{children}</div>
-}
 
 /** Invoice-level defaults for billing logged work, both editable per invoice. */
 const DEFAULT_MARKUP_PCT = 10

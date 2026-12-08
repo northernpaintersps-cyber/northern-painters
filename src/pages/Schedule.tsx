@@ -9,6 +9,7 @@ import { shiftTo, resizeTo, scheduleFields, stretches } from '@/lib/jobDays'
 import { Loader2, CalendarPlus, CalendarDays, Info } from 'lucide-react'
 import { invalidateTable } from '../lib/queryKeys'
 import { SyncedInput } from '@/components/ui/SyncedInput'
+import { SURFACE } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -93,7 +94,7 @@ export default function Schedule() {
         <Info size={12} /> Edit status and dates inline. Schedule a job to crew to see it on the crew calendar.
       </div>
 
-      <div className="bg-white border border-black/[0.12] rounded-xl overflow-hidden">
+      <div className={`${SURFACE} overflow-hidden`}>
         <div className="overflow-auto max-h-[75vh]">
           <table className="w-full border-collapse text-[12.5px]">
             <thead>

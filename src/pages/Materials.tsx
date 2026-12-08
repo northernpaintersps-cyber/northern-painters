@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { invalidateTable } from '../lib/queryKeys'
 import { SyncedInput } from '@/components/ui/SyncedInput'
+import { SURFACE } from '@/components/ui/Card'
 
 const CATEGORIES = ['Paint', 'Primer/Undercoat', 'Filler/Putty', 'Tape/Masking', 'Brushes/Rollers', 'Sandpaper/Prep', 'Caulk/Sealant', 'Solvent/Cleaner', 'Hardware', 'Other']
 // 'Not billable' is work or paint the client never pays for — making good a
@@ -348,7 +349,7 @@ export default function Materials() {
         onSave={async (m) => { await upsert.mutateAsync(m) }} />
 
       {/* Filters */}
-      <div className="bg-white border border-black/[0.12] rounded-xl px-3.5 py-3 mb-2.5">
+      <div className={`${SURFACE} px-3.5 py-3 mb-2.5`}>
         <div className="flex gap-2 flex-wrap items-center">
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="🔍 Search supplier, item, notes..."
             className="flex-[2] min-w-[180px] px-2.5 py-2 text-[13px] bg-white border border-black/20 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500" />

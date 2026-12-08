@@ -17,6 +17,7 @@ import {
 } from '@/lib/rateCard'
 import { SUB_BY_KEY, unitLabel } from '@/lib/substrates'
 import { fmtCurrency } from '@/lib/utils'
+import { SURFACE } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -81,7 +82,7 @@ export default function RateCardPanel({ jobs, labour, materials, variations }: {
   const coverage = dataset?.coverage
 
   return (
-    <div className="bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5">
+    <div className={`${SURFACE} p-4 mb-3.5`}>
       <div className="flex items-start justify-between gap-2 flex-wrap mb-2">
         <div>
           <div className="text-[13px] font-bold">Rate card</div>

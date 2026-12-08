@@ -16,6 +16,7 @@ import {
 import {
   Loader2, Trash2, Eye, Pencil, Hammer, Lock, ArrowUpDown, X, FileText, Copy, FileDown,
 } from 'lucide-react'
+import { SURFACE } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -332,13 +333,13 @@ create policy "Users own their quotes" on np_quotes for all using (auth.uid() = 
       )}
 
       {rows.length === 0 ? (
-        <div className="bg-white border border-black/[0.12] rounded-xl text-center py-10 text-[#666]">
+        <div className={`${SURFACE} text-center py-10 text-[#666]`}>
           <Lock size={32} className="mx-auto mb-2.5 opacity-30" />
           <div className="text-sm font-semibold mb-1">No saved quotes yet</div>
           <div className="text-xs">Build a quote, set the locked price, then Lock &amp; Save to keep it here permanently.</div>
         </div>
       ) : (
-        <div className="bg-white border border-black/[0.12] rounded-xl overflow-hidden">
+        <div className={`${SURFACE} overflow-hidden`}>
           <div className="overflow-auto max-h-[70vh]">
             <table className="w-full border-collapse text-[12.5px]">
               <thead>

@@ -22,6 +22,7 @@ import { needsFollowUp, snoozedUntil } from '@/lib/attention'
 import { depositPct, jobValueEx, depositPath } from '@/lib/deposit'
 import { useBusinessSettings } from '@/pages/SettingsPage'
 import { SyncedInput } from '@/components/ui/SyncedInput'
+import { ICON_BTN, SURFACE } from '@/components/ui/Card'
 
 
 // ── Types ────────────────────────────────────────────────────
@@ -32,7 +33,6 @@ const IS = 'border-none bg-transparent text-xs font-inherit text-inherit cursor-
 /** Default booking deposit, matching the Payments page's own default. */
 
 
-const BTN = 'ml-1 px-1.5 py-1 rounded-md bg-white border border-black/20 hover:bg-[#f5f4f0] align-middle'
 
 
 // ── Hooks ────────────────────────────────────────────────────
@@ -247,7 +247,7 @@ export default function Jobs() {
 
         {/* Quote follow-up card */}
         {needFollowUp.length > 0 && (
-          <div className="bg-white border border-black/[0.12] rounded-xl px-4 py-2.5 mb-3" style={{ borderLeft: '4px solid #f59e0b' }}>
+          <div className={`${SURFACE} px-4 py-2.5 mb-3`} style={{ borderLeft: '4px solid #f59e0b' }}>
             <button type="button" onClick={() => setShowFollowUp(v => !v)}
               aria-expanded={showFollowUp}
               className={`flex items-center w-full text-left gap-1.5 ${showFollowUp ? 'mb-2.5' : ''}`}>
@@ -296,7 +296,7 @@ export default function Jobs() {
 
       {/* V16 inline-editable table */}
       <div>
-        <div className="bg-white border border-black/[0.12] rounded-xl overflow-hidden">
+        <div className={`${SURFACE} overflow-hidden`}>
           {isLoading ? (
             <div className="flex items-center justify-center py-16">
               <Loader2 size={20} className="animate-spin text-blue-600" />
@@ -368,19 +368,19 @@ export default function Jobs() {
                         </td>
                         <td className="px-2.5 py-[7px]"><ExposureMark job={j} /></td>
                         <td className="px-2.5 py-[7px] whitespace-nowrap">
-                          <button onClick={() => newSiteVisit(j)} title="New site visit for this job" className={BTN}><Camera size={13} /></button>
+                          <button onClick={() => newSiteVisit(j)} title="New site visit for this job" className={ICON_BTN}><Camera size={13} /></button>
                           <button onClick={() => setCrewDay({ jobId: j.id, date: normaliseDate(j.sched_start) || today() })}
                             title="Book crew on this job"
-                            className={BTN} style={scheduled ? { color: '#059669' } : undefined}><CalendarPlus size={13} /></button>
-                          <button onClick={() => newInvoice(j)} title="New invoice for this job" className={BTN}><Receipt size={13} /></button>
+                            className={ICON_BTN} style={scheduled ? { color: '#059669' } : undefined}><CalendarPlus size={13} /></button>
+                          <button onClick={() => newInvoice(j)} title="New invoice for this job" className={ICON_BTN}><Receipt size={13} /></button>
                           <button onClick={() => bookJob(j)} title="Book job — raise the deposit invoice"
-                            className={BTN} style={j.quote_status === 'Booked' ? { color: '#059669' } : undefined}>
+                            className={ICON_BTN} style={j.quote_status === 'Booked' ? { color: '#059669' } : undefined}>
                             <BookmarkCheck size={13} />
                           </button>
                           <button onClick={() => openEdit(j)} title="Edit"
                             className="ml-1 px-1.5 py-1 rounded-md bg-blue-600 text-white hover:bg-blue-700 align-middle"><Edit2 size={13} /></button>
                           <button onClick={() => quickDelete(j)} title="Delete"
-                            className={BTN} style={{ color: '#c0392b' }}><Trash2 size={13} /></button>
+                            className={ICON_BTN} style={{ color: '#c0392b' }}><Trash2 size={13} /></button>
                         </td>
                       </tr>
                     )

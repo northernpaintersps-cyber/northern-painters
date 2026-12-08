@@ -14,6 +14,7 @@ import {
   MessageSquare, CalendarDays,
 } from 'lucide-react'
 import { SyncedInput } from '@/components/ui/SyncedInput'
+import { Surface as Card } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -78,9 +79,6 @@ function useDelete(table: string) {
   })
 }
 
-function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <div className={`bg-white border border-black/[0.12] rounded-xl mb-3.5 ${className}`}>{children}</div>
-}
 
 export default function Crew() {
   const nav = useNavigate()
@@ -244,7 +242,7 @@ export default function Crew() {
       </div>
 
       {/* Crew members */}
-      <Card className="p-4">
+      <Card className="mb-3.5 p-4">
         <div className="flex justify-between items-center mb-2.5 gap-2 flex-wrap">
           <div className="text-[13px] font-bold">Crew Members</div>
           <div className="text-[11px] text-[#666]">Edit inline. Add phone number to enable briefing messages.</div>
@@ -302,7 +300,7 @@ export default function Crew() {
       </Card>
 
       {/* Week grid — jobs × days */}
-      <Card className="p-3 overflow-x-auto">
+      <Card className="mb-3.5 p-3 overflow-x-auto">
         {conflictIds.size > 0 && (
           <div className="bg-[#fee2e2] border border-[#fca5a5] rounded-lg px-3 py-2 mb-2.5 text-xs text-[#991b1b] font-semibold">
             ⚠ Scheduling conflict — someone is on two jobs the same day, on shifts they cannot both work.
@@ -408,7 +406,7 @@ export default function Crew() {
       </Card>
 
       {/* Assignments */}
-      <Card className="p-4">
+      <Card className="mb-3.5 p-4">
         <div className="flex justify-between items-center mb-2">
           <div className="text-[13px] font-bold">Assignments</div>
           <button onClick={() => nav('/calendar')}

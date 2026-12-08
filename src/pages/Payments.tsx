@@ -19,6 +19,7 @@ import { STRUCTURES, buildMS, scheduleRowFor } from '@/lib/paySchedule'
 import { jobAddOns } from '@/lib/invoiceLines'
 import { invalidateTable } from '../lib/queryKeys'
 import { SyncedInput } from '@/components/ui/SyncedInput'
+import { SURFACE } from '@/components/ui/Card'
 
 type Milestone = { label: string; pct: number; amount: number; dueDate: string; received: boolean; receivedDate: string }
 type Row = Record<string, any>
@@ -285,7 +286,7 @@ export default function Payments() {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="bg-white border border-black/[0.12] rounded-xl text-center py-8 text-[#666]">
+        <div className={`${SURFACE} text-center py-8 text-[#666]`}>
           <Banknote size={32} className="mx-auto mb-2.5 opacity-30" />
           No payment schedules {q ? 'match your search.' : 'yet.'}
         </div>
@@ -309,7 +310,7 @@ export default function Payments() {
         const allDone = ms.length > 0 && st.every(x => x.received)
         const unallocated = contractIncGST - scheduled
         return (
-          <div key={s.id} className="bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5">
+          <div key={s.id} className={`${SURFACE} p-4 mb-3.5`}>
             <div className="flex justify-between items-start mb-2.5 flex-wrap gap-2">
               <div>
                 <div className="text-[15px] font-semibold flex items-center gap-2 flex-wrap">

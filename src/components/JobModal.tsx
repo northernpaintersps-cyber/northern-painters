@@ -23,6 +23,7 @@ import MoneyInput from '@/components/ui/MoneyInput'
 import { Plus, Loader2, Trash2, Edit2, Users, Clock } from 'lucide-react'
 import { invalidateTable } from '@/lib/queryKeys'
 import { EXPOSURE_OPTIONS, EXPOSURE_LABELS, deriveExposure, normalise } from '@/lib/exposure'
+import { ICON_BTN } from '@/components/ui/Card'
 
 const TABS = ['details','schedule','crew','financials','costs','billing','variations','activity'] as const
 type Tab = typeof TABS[number]
@@ -36,7 +37,6 @@ const TAB_LABELS: Partial<Record<Tab, string>> = {
 // V16 .ii / .is — borderless inline table inputs
 const II = 'border-none bg-transparent text-[12.5px] font-inherit text-inherit w-full focus:outline-none focus:bg-blue-50/60 rounded px-0.5'
 const IS = 'border-none bg-transparent text-xs font-inherit text-inherit cursor-pointer focus:outline-none'
-const BTN = 'ml-1 px-1.5 py-1 rounded-md bg-white border border-black/20 hover:bg-[#f5f4f0] align-middle'
 
 const VAR_STATUSES = ['Pending','Approved','Rejected']
 

@@ -11,6 +11,7 @@ import {
   Plus, Loader2, Trash2, Edit2, Copy, ReceiptText, ArrowUpDown, Info, Printer,
 } from 'lucide-react'
 import { useBusinessSettings } from '@/pages/SettingsPage'
+import { ICON_BTN, SURFACE } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -236,7 +237,7 @@ export default function Receipts() {
     <div className="flex items-center justify-center h-64"><Loader2 size={20} className="animate-spin text-blue-600" /></div>
   )
 
-  const BTN = 'ml-1 px-1.5 py-1 rounded-md bg-white border border-black/20 hover:bg-[#f5f4f0] align-middle'
+  const ICON_BTN = 'ml-1 px-1.5 py-1 rounded-md bg-white border border-black/20 hover:bg-[#f5f4f0] align-middle'
 
   return (
     <div className="p-5">
@@ -275,12 +276,12 @@ export default function Receipts() {
       </div>
 
       {rows.length === 0 ? (
-        <div className="bg-white border border-black/[0.12] rounded-xl text-center py-8 text-[#666]">
+        <div className={`${SURFACE} text-center py-8 text-[#666]`}>
           <ReceiptText size={32} className="mx-auto mb-2.5 opacity-30" />
           No receipts yet.
         </div>
       ) : (
-        <div className="bg-white border border-black/[0.12] rounded-xl overflow-hidden">
+        <div className={`${SURFACE} overflow-hidden`}>
           <div className="overflow-auto max-h-[70vh]">
             <table className="w-full border-collapse text-[12.5px]">
               <thead>
@@ -304,10 +305,10 @@ export default function Receipts() {
                     <td className="px-2.5 py-[7px] whitespace-nowrap">
                       <button onClick={() => { setForm({ ...r }); setModal(true) }} title="Edit"
                         className="ml-1 px-1.5 py-1 rounded-md bg-blue-600 text-white hover:bg-blue-700 align-middle"><Edit2 size={12} /></button>
-                      <button onClick={() => printReceipt(r)} title="Preview / Print" className={BTN}><Printer size={12} /></button>
-                      <button onClick={() => copyMsg(r)} title="Copy message to send" className={BTN}><Copy size={12} /></button>
+                      <button onClick={() => printReceipt(r)} title="Preview / Print" className={ICON_BTN}><Printer size={12} /></button>
+                      <button onClick={() => copyMsg(r)} title="Copy message to send" className={ICON_BTN}><Copy size={12} /></button>
                       <button onClick={() => { if (confirm('Delete this receipt?')) del.mutate(r.id) }} title="Delete"
-                        className={BTN} style={{ color: '#c0392b' }}><Trash2 size={12} /></button>
+                        className={ICON_BTN} style={{ color: '#c0392b' }}><Trash2 size={12} /></button>
                     </td>
                   </tr>
                 ))}

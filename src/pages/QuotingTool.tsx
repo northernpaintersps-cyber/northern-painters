@@ -68,24 +68,16 @@ import {
 } from '@/lib/partSettings'
 import PartBlocks from '@/components/PartBlocks'
 import { Plus, Trash2, Loader2, Sparkles, Save, ClipboardList, Settings2, FileText, HardDrive, Image as ImageIcon, Ruler, Hammer, RefreshCw, FileDown, Lock, ArrowUp, ArrowDown, Check, CopyPlus, ListChecks, Download, Users, Info, AlertTriangle, X, RotateCcw } from 'lucide-react'
+import { CT, Card, TOOL_BTN } from '@/components/ui/Card'
+// The label-above-a-control wrapper. There was a private copy of this here,
+// identical bar the label being `block ... mb-1` rather than the wrapper's
+// own flex gap, which renders the same.
+import { FieldWrapper as Field } from '@/components/ui/Field'
 
 type Row = Record<string, any>
 const INP = 'w-full px-2.5 py-2 text-[13px] bg-white border border-black/20 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500'
-const BTN = 'flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] bg-white border border-black/20 rounded-lg hover:bg-[#f5f4f0]'
 const BTN_P = 'flex items-center gap-1.5 px-2.5 py-1.5 text-[12px] bg-blue-600 hover:bg-blue-700 text-white rounded-lg'
-const CT = 'text-[13px] font-bold mb-2.5'
 
-function Card({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <div className={`bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5 ${className}`}>{children}</div>
-}
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="block text-xs font-medium text-gray-500 mb-1">{label}</label>
-      {children}
-    </div>
-  )
-}
 
 /**
  * np = painters on this step. V16 defaults it to the crew size but lets each
@@ -2010,9 +2002,9 @@ export default function QuotingTool() {
         <h2 className="text-[17px] font-semibold text-gray-900">AI Quote Builder</h2>
         <div className="flex gap-2 flex-wrap">
           <button onClick={saveDraft} className={BTN_P}><Save size={13} /> Save Draft</button>
-          <button onClick={() => setShowRates(s => !s)} className={BTN}><Settings2 size={13} /> Rates</button>
+          <button onClick={() => setShowRates(s => !s)} className={TOOL_BTN}><Settings2 size={13} /> Rates</button>
           {!sections.length && (
-            <button onClick={addSection} className={BTN} title="Build the interior and the exterior separately, in one quote">
+            <button onClick={addSection} className={TOOL_BTN} title="Build the interior and the exterior separately, in one quote">
               <CopyPlus size={13} /> Split into sections
             </button>
           )}
@@ -2031,12 +2023,12 @@ export default function QuotingTool() {
             <ClipboardList size={14} /> {drafts.length} saved draft{drafts.length !== 1 ? 's' : ''}
           </span>
           {drafts.slice(0, 5).map(d => (
-            <button key={d.id} onClick={() => loadDraft(d)} className={`${BTN} bg-white`}>
+            <button key={d.id} onClick={() => loadDraft(d)} className={`${TOOL_BTN} bg-white`}>
               {(d.client || 'Unnamed').split(' ')[0]}{d.lockedPrice ? ` $${Math.round(d.lockedPrice)}` : ''}
             </button>
           ))}
           <button onClick={() => { if (confirm('Delete all drafts?')) saveDrafts.mutate([]) }}
-            className={`${BTN} ml-auto text-[#c0392b]`}><Trash2 size={12} /> Clear</button>
+            className={`${TOOL_BTN} ml-auto text-[#c0392b]`}><Trash2 size={12} /> Clear</button>
         </div>
       )}
 
@@ -2054,7 +2046,7 @@ export default function QuotingTool() {
                 <div className="font-semibold">{v}</div>
               </div>
             ))}
-            <button onClick={() => nav('/settings')} className={BTN}>Edit in Settings</button>
+            <button onClick={() => nav('/settings')} className={TOOL_BTN}>Edit in Settings</button>
           </div>
         </Card>
       )}
@@ -2098,23 +2090,23 @@ export default function QuotingTool() {
                       the quantities below directly.</>}
             </div>
             <div className="flex gap-2 flex-wrap mb-2.5">
-              <button onClick={() => imgRef.current?.click()} className={BTN}><ImageIcon size={13} /> Add Images</button>
+              <button onClick={() => imgRef.current?.click()} className={TOOL_BTN}><ImageIcon size={13} /> Add Images</button>
               <input ref={imgRef} type="file" accept="image/*" multiple className="hidden" onChange={addDocFiles} />
-              <button onClick={() => pdfRef.current?.click()} className={BTN}><FileText size={13} /> Add PDF</button>
+              <button onClick={() => pdfRef.current?.click()} className={TOOL_BTN}><FileText size={13} /> Add PDF</button>
               <input ref={pdfRef} type="file" accept="application/pdf" multiple className="hidden" onChange={addDocFiles} />
               {/* Deliberately unfiltered. On Android an input with an accept
                   of image/* opens the photo picker, which cannot see Drive;
                   only an unfiltered one opens the document picker, where
                   Drive is listed as a provider. addDocFiles does the type
                   check that the picker therefore cannot. */}
-              <button onClick={() => driveRef.current?.click()} className={BTN}
+              <button onClick={() => driveRef.current?.click()} className={TOOL_BTN}
                 title="Opens the system file picker, where Google Drive and other cloud providers appear">
                 <HardDrive size={13} /> From Drive / Files
               </button>
               <input ref={driveRef} type="file" multiple className="hidden" onChange={addDocFiles} />
               {/* The real thing, where Drive is set up: a Drive browser rather
                   than the system picker's one-level view of it. */}
-              <DrivePickerButton className={BTN}
+              <DrivePickerButton className={TOOL_BTN}
                 config={{ clientId: biz?.google_client_id, apiKey: biz?.google_api_key }}
                 onFiles={files => addDocFiles({ target: { files, value: '' } } as any)} />
               {docs.length > 0 && (
@@ -2272,7 +2264,7 @@ export default function QuotingTool() {
                       <summary className="text-[11px] text-[#2563eb] cursor-pointer">
                         Finishes schedule ({extractRes.finishes.length})
                       </summary>
-                      <button onClick={applyFinishes} className={`${BTN} mt-1.5`}>
+                      <button onClick={applyFinishes} className={`${TOOL_BTN} mt-1.5`}>
                         <Check size={12} /> Apply to coating settings
                       </button>
                       <div className="text-[10px] text-[#666] mt-1">
@@ -2331,7 +2323,7 @@ export default function QuotingTool() {
           <Card>
             <div className="flex justify-between items-center mb-2">
               <div className={`${CT} m-0`}>1c. Room Calculator</div>
-              <button onClick={() => setRooms(r => [...r, { id: genId('rm'), name: '', w: 0, l: 0, h: 2.4, doors: 0, wins: 0 }])} className={BTN}>
+              <button onClick={() => setRooms(r => [...r, { id: genId('rm'), name: '', w: 0, l: 0, h: 2.4, doors: 0, wins: 0 }])} className={TOOL_BTN}>
                 <Plus size={12} /> Add room
               </button>
             </div>
@@ -2626,11 +2618,11 @@ export default function QuotingTool() {
                   </div>
                 )}
                 {!byQty && <>
-                  <button onClick={loadWorkflow} className={BTN}><ClipboardList size={12} /> Template</button>
-                  <button onClick={aiSuggestHours} disabled={suggesting} className={`${BTN} disabled:opacity-50`}>
+                  <button onClick={loadWorkflow} className={TOOL_BTN}><ClipboardList size={12} /> Template</button>
+                  <button onClick={aiSuggestHours} disabled={suggesting} className={`${TOOL_BTN} disabled:opacity-50`}>
                     {suggesting ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} Write the process
                   </button>
-                  <button onClick={() => setProcesses(p => [...p, newStep('')])} className={BTN}><Plus size={12} /></button>
+                  <button onClick={() => setProcesses(p => [...p, newStep('')])} className={TOOL_BTN}><Plus size={12} /></button>
                 </>}
               </div>
             </div>
@@ -3534,7 +3526,7 @@ export default function QuotingTool() {
                   <Card>
                     <div className="flex justify-between items-center mb-2.5">
                       <div className={`${CT} m-0`}>Paint Quantity Adjuster</div>
-                      <button onClick={() => setPaintRows(r => [...r, newPaintRow('', 0)])} className={BTN}>
+                      <button onClick={() => setPaintRows(r => [...r, newPaintRow('', 0)])} className={TOOL_BTN}>
                         <Plus size={12} /> Add product
                       </button>
                     </div>
@@ -3568,12 +3560,12 @@ export default function QuotingTool() {
                                 className="w-16 px-1.5 py-1.5 text-center text-xs bg-white border border-black/20 rounded-lg focus:outline-none" />
                               <span className="text-[11px] text-[#666]">L needed</span>
                             </div>
-                            <button onClick={() => patchPaint(r.id, { qty: suggestTins(r.litres) })} className={BTN}
+                            <button onClick={() => patchPaint(r.id, { qty: suggestTins(r.litres) })} className={TOOL_BTN}
                               title="Fill the tins in from the litres — biggest first. A starting point, not an answer.">
                               <Sparkles size={11} /> Suggest tins
                             </button>
                             {t.tins > 0 && (
-                              <button onClick={() => patchPaint(r.id, { qty: noTins() })} className={BTN}
+                              <button onClick={() => patchPaint(r.id, { qty: noTins() })} className={TOOL_BTN}
                                 title="Clear the tins on this row">
                                 <RotateCcw size={11} /> Clear
                               </button>
@@ -3780,7 +3772,7 @@ export default function QuotingTool() {
             <Card>
               <div className="flex justify-between items-center mb-2">
                 <div className={`${CT} m-0`}>5b. Extra Materials</div>
-                <button onClick={() => setExtraMats(m => [...m, { id: genId('em'), name: '', cost: 0 }])} className={BTN}><Plus size={12} /> Add</button>
+                <button onClick={() => setExtraMats(m => [...m, { id: genId('em'), name: '', cost: 0 }])} className={TOOL_BTN}><Plus size={12} /> Add</button>
               </div>
               {extraMats.length === 0 ? <div className="text-[#666] text-xs">None added.</div> : groupByPart(extraMats).map(g => (
               <div key={g.key} className={g.label ? 'rounded-lg border border-gray-200 bg-[#fafaf8] p-2 mb-1.5' : ''}>
@@ -3818,7 +3810,7 @@ export default function QuotingTool() {
               <div>
               <div className="flex justify-between items-center mb-1">
                 <label className="text-xs font-medium text-gray-500">Access &amp; Equipment Hire</label>
-                <button onClick={() => setEquip(x => [...x, { id: genId('eq'), name: '', cost: 0 }])} className={BTN}><Plus size={11} /> Add</button>
+                <button onClick={() => setEquip(x => [...x, { id: genId('eq'), name: '', cost: 0 }])} className={TOOL_BTN}><Plus size={11} /> Add</button>
               </div>
               {groupByPart(equip).map(g => (
               <div key={g.key} className={g.label ? 'rounded-lg border border-gray-200 bg-[#fafaf8] p-2 mb-1.5' : ''}>
@@ -3917,8 +3909,8 @@ export default function QuotingTool() {
                   className={`${BTN_P} disabled:opacity-50`}>
                   {saveJob.isPending ? <Loader2 size={13} className="animate-spin" /> : <Hammer size={13} />} Save as Job
                 </button>
-                <button onClick={saveDraft} className={BTN}><Save size={13} /> Save Draft</button>
-                <button onClick={clearAll} className={BTN}><RefreshCw size={13} /> New</button>
+                <button onClick={saveDraft} className={TOOL_BTN}><Save size={13} /> Save Draft</button>
+                <button onClick={clearAll} className={TOOL_BTN}><RefreshCw size={13} /> New</button>
               </div>
               <div className="text-[11px] text-[#666] mt-2">
                 {!client.trim()

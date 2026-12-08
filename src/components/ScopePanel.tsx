@@ -12,6 +12,7 @@ import {
 } from '@/lib/scopeModel'
 import { isPdf, isVideo } from '@/lib/siteMedia'
 import type { SheetIndexEntry } from '@/lib/ai'
+import { SURFACE } from '@/components/ui/Card'
 
 const CONF_STYLE: Record<string, { bg: string; fg: string }> = {
   high: { bg: '#dcfce7', fg: '#166534' },
@@ -59,7 +60,7 @@ export default function ScopePanel(p: ScopePanelProps) {
 
   if (!p.items.length) {
     return (
-      <div className="bg-white border border-black/[0.12] rounded-xl px-4 py-12 text-center text-[#666]">
+      <div className={`${SURFACE} px-4 py-12 text-center text-[#666]`}>
         <FileText size={34} className="mx-auto mb-3 opacity-25" />
         <div className="text-[13px]">No scope yet.</div>
         <div className="text-[11px] mt-1">
@@ -70,7 +71,7 @@ export default function ScopePanel(p: ScopePanelProps) {
   }
 
   return (
-    <div className="bg-white border border-black/[0.12] rounded-xl overflow-hidden">
+    <div className={`${SURFACE} overflow-hidden`}>
       {/* Summary */}
       <div className="flex items-center gap-2 flex-wrap px-3.5 py-2.5 bg-[#f0fdf4] border-b border-[#86efac]">
         <strong className="text-[13px] text-[#166534]">

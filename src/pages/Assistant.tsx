@@ -22,6 +22,7 @@ import {
   Send, Loader2, Sparkles, Trash2, Wrench, AlertCircle, ExternalLink,
   ClipboardCheck, ChevronDown, ChevronRight, Key, Mic, History, PencilLine,
 } from 'lucide-react'
+import { SURFACE } from '@/components/ui/Card'
 
 const QUICK = [
   'What needs my attention today?',
@@ -258,7 +259,7 @@ export default function Assistant() {
   if (!apiKey) return (
     <div className="p-5">
       <h1 className="text-lg font-bold text-gray-900 mb-1">Assistant</h1>
-      <div className="bg-white border border-black/[0.12] rounded-xl p-5 max-w-xl">
+      <div className={`${SURFACE} p-5 max-w-xl`}>
         <div className="flex items-center gap-2 text-[13px] font-semibold mb-1.5">
           <Key size={14} className="text-[#d97706]" /> No API key yet
         </div>
@@ -302,7 +303,7 @@ export default function Assistant() {
 
       {/* What it has actually changed, so there is a record beyond the chat. */}
       {showLog && (
-        <div className="bg-white border border-black/[0.12] rounded-xl p-3 mb-2.5 max-h-48 overflow-y-auto shrink-0">
+        <div className={`${SURFACE} p-3 mb-2.5 max-h-48 overflow-y-auto shrink-0`}>
           <div className="text-[11px] font-bold uppercase tracking-wide text-[#666] mb-1.5">
             Changes made from here
           </div>
@@ -319,7 +320,7 @@ export default function Assistant() {
       )}
 
       {/* Conversation */}
-      <div className="flex-1 overflow-y-auto bg-white border border-black/[0.12] rounded-xl p-4">
+      <div className={`flex-1 overflow-y-auto ${SURFACE} p-4`}>
         {turns.length === 0 && !busy && (
           <div className="max-w-2xl">
             <div className="flex items-center gap-1.5 text-[13px] font-semibold mb-2">

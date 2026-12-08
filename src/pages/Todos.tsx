@@ -4,6 +4,7 @@ import { supabase, selectAll } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth'
 import { genId } from '@/lib/utils'
 import { Plus, Loader2, Trash2, Mic } from 'lucide-react'
+import { SURFACE } from '@/components/ui/Card'
 
 type Row = Record<string, any>
 
@@ -128,7 +129,7 @@ export default function Todos() {
         To Do <span className="text-[13px] text-[#666] font-normal">{pending.length} pending</span>
       </h2>
 
-      <div className="bg-white border border-black/[0.12] rounded-xl p-4 mb-3.5">
+      <div className={`${SURFACE} p-4 mb-3.5`}>
         <div className="flex gap-2 flex-wrap">
           <input ref={inputRef} value={text} onChange={e => setText(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') add() }}
@@ -149,7 +150,7 @@ export default function Todos() {
         </div>
       </div>
 
-      <div className="bg-white border border-black/[0.12] rounded-xl overflow-hidden">
+      <div className={`${SURFACE} overflow-hidden`}>
         {pending.length ? pending.map(t => <Item key={t.id} t={t} />) : (
           <div className="text-center py-6 text-[#666]">No pending tasks. Great work!</div>
         )}

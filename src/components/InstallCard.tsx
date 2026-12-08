@@ -1,5 +1,6 @@
 import { useInstall } from '@/lib/useInstall'
 import { Download, Check, Share, Plus, MoreVertical, Smartphone } from 'lucide-react'
+import { SURFACE } from '@/components/ui/Card'
 
 // Per-platform steps for browsers that don't expose a programmatic install prompt.
 const MANUAL: Record<string, { icon: React.ReactNode; text: React.ReactNode }[]> = {
@@ -31,7 +32,7 @@ export default function InstallCard() {
 
   if (installed) {
     return (
-      <div className="bg-white border border-black/[0.12] rounded-xl p-4">
+      <div className={`${SURFACE} p-4`}>
         <div className="text-[13px] font-bold mb-1 flex items-center gap-1.5">
           <Smartphone size={14} className="text-[#2563eb]" /> App shortcut
         </div>
@@ -43,7 +44,7 @@ export default function InstallCard() {
   }
 
   return (
-    <div className="bg-white border border-black/[0.12] rounded-xl p-4">
+    <div className={`${SURFACE} p-4`}>
       <div className="text-[13px] font-bold mb-1 flex items-center gap-1.5">
         <Smartphone size={14} className="text-[#2563eb]" /> Install as an app
       </div>

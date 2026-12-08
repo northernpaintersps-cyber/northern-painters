@@ -1,0 +1,107 @@
+// The guard on the cleanup.
+//
+// Every rule here is a copy that was in the code and has been taken out. The
+// rule exists because taking it out once is worthless: a month of ordinary
+// work puts it back, nobody notices, and the tidying is undone. So each one
+// is stated as a fact about the source that the build checks.
+//
+// Two kinds of rule:
+//
+//   A fact — "there is exactly one Card component". It is already true, and
+//   the build fails the moment somebody writes a second one.
+//
+//   A ratchet — "no more than N of these left". For the copies still being
+//   worked through. The number may only ever go DOWN. Finding a ratchet that
+//   now passes with room to spare means lowering it in the same commit, or
+//   the guard quietly stops guarding.
+//
+// A rule you cannot satisfy is a rule to argue with, not to raise the number
+// for. Two things that merely look alike should stay two things — duplication
+// is cheaper than the wrong abstraction — so the honest move is to delete the
+// rule and say why, not to loosen it until it passes.
+
+import * as fs from 'fs'
+import * as path from 'path'
+
+let fail = 0
+const ok = (c: boolean, m: string) => { if (!c) { fail++; console.log('FAIL', m) } else console.log('ok  ', m) }
+
+const files: string[] = []
+const walk = (dir: string) => {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) walk(p)
+    else if (/\.tsx?$/.test(e.name)) files.push(p.replace(/\\/g, '/'))
+  }
+}
+walk('src')
+const source = new Map(files.map(f => [f, fs.readFileSync(f, 'utf8')]))
+
+/** Every file holding `re`, barring the ones that are allowed to. */
+const offenders = (re: RegExp, allowed: string[] = []): string[] =>
+  files.filter(f => !allowed.includes(f) && re.test(source.get(f) ?? ''))
+
+/** How many times `re` matches across the source, barring the allowed files. */
+const hits = (re: RegExp, allowed: string[] = []): number =>
+  files.filter(f => !allowed.includes(f))
+    .reduce((n, f) => n + ((source.get(f) ?? '').match(re)?.length ?? 0), 0)
+
+const one = (what: string, re: RegExp, allowed: string[]) => {
+  const bad = offenders(re, allowed)
+  ok(bad.length === 0, `${what} — ${bad.length ? `also in ${bad.join(', ')}` : 'only where it belongs'}`)
+}
+
+const ratchet = (what: string, re: RegExp, max: number, allowed: string[] = []) => {
+  const n = hits(re, allowed)
+  ok(n <= max, `${what}: ${n} left, ceiling ${max}`)
+  if (n < max) {
+    fail++
+    console.log(`FAIL ${what}: ${n} left but the ceiling is still ${max} — lower it to ${n}`)
+  }
+}
+
+// ── One of each presentation primitive ──────────────────────
+// Card was written out in six files, identical bar its padding; the section
+// title and the two button classes in eight more. They are classes on a box:
+// nothing to get wrong twice, and everything to drift.
+const CARD = 'src/components/ui/Card.tsx'
+one('the Card component is defined once', /function Card\(|const Card = \(/, [CARD])
+one('the card surface classes are written once',
+    /bg-white border border-black\/\[0\.12\] rounded-xl/, [CARD])
+one('the section-title class is defined once', /const CT = '/, [CARD])
+one('the button classes are defined once', /const BTN = '/, [CARD])
+
+// ── One of each form primitive ──────────────────────────────
+// A label-above-input wrapper, written three times: ui/Field.tsx, and again
+// inside the quote builder and the settings page with different props.
+one('Field is defined once', /function Field\(|const Field = \(/, ['src/components/ui/Field.tsx'])
+
+// ── Nothing in src/hooks that nobody imports ────────────────
+// A shared useJobs hook sat in src/hooks for months with zero importers
+// while five files wrote their own. Dead shared code is worse than no shared
+// code: it reads as the way the app does things, and it is not.
+{
+  const hooks = files.filter(f => f.startsWith('src/hooks/'))
+  const orphans = hooks.filter(h => {
+    const stem = path.basename(h).replace(/\.tsx?$/, '')
+    return !files.some(f => f !== h && new RegExp(`['"][^'"]*/${stem}['"]`).test(source.get(f) ?? ''))
+  })
+  ok(orphans.length === 0, `no unimported module in src/hooks${orphans.length ? ` — ${orphans.join(', ')}` : ''}`)
+}
+
+// ── GST is never written out by hand ────────────────────────
+// `incOf`, `exOf` and `jobGstRate` exist, and jobGstRate returns ZERO on a
+// cash job. Every hand-written 1.1 or 0.1 is a place a cash job is charged
+// tax it does not owe, so these are behaviour and come down one at a time
+// with a test each, not in a sweep.
+const GST_OK = ['src/lib/utils.ts', 'src/lib/cashSplit.ts', 'src/lib/gstEntry.ts']
+ratchet('hand-written GST arithmetic', /\* 1\.1\b|\/ 1\.1\b|\* 0\.1\b/g, 20, GST_OK)
+
+// ── The data table ──────────────────────────────────────────
+// One table shell, its row and its header cell, written out at every list in
+// the app. Presentation only, but it is why a change to how tables look is a
+// twenty-three file change.
+ratchet('copies of the table shell', /w-full border-collapse text-\[12\.5px\]/g, 24)
+
+console.log(fail ? `\n${fail} FAILED` : '\nall passed')
+process.exit(fail ? 1 : 0)

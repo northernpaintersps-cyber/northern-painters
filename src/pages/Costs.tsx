@@ -10,6 +10,7 @@ import { SyncedInput } from '@/components/ui/SyncedInput'
 import InfoTip, { TipCalc } from '@/components/InfoTip'
 import { jobHours, hoursSummary, hoursColour, hoursLabel } from '@/lib/hours'
 import { jobProfit, byJob } from '@/lib/jobBilling'
+import { SURFACE } from '@/components/ui/Card'
 
 const JS_OPTS = ['Not Started','Scheduled','In Progress','Hourly Rate Accepted','Finished','Closed']
 const QS_OPTS = ['Info Collected','Site Visit','Quote Created','Sent','Negotiating','Accepted','Booked','Not Accepted','Lost']
@@ -207,7 +208,7 @@ export default function Costs() {
       </div>
 
       {/* Filters */}
-      <div className="bg-white border border-black/[0.12] rounded-xl px-3.5 py-3 mb-3">
+      <div className={`${SURFACE} px-3.5 py-3 mb-3`}>
         <div className="flex gap-2 flex-wrap items-center">
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 Search client, job ID…"
             className="flex-[2] min-w-[160px] px-2.5 py-2 text-[13px] bg-white border border-black/20 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500" />
@@ -235,7 +236,7 @@ export default function Costs() {
           cards are tall, so comparing them meant scrolling past everything
           else. Worst position first — that is the row worth reading. */}
       {hours.rows.length > 0 && (
-        <div className="bg-white border border-black/[0.12] rounded-xl mb-3 overflow-hidden">
+        <div className={`${SURFACE} mb-3 overflow-hidden`}>
           <button onClick={() => setShowHours(v => !v)}
             className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 hover:bg-[#fafaf8] text-left">
             <div className="flex items-center gap-1.5 text-[13px] font-bold text-gray-900">
@@ -319,7 +320,7 @@ export default function Costs() {
       )}
 
       {costJobs.length === 0 ? (
-        <div className="bg-white border border-black/[0.12] rounded-xl text-center py-8 text-[#666]">
+        <div className={`${SURFACE} text-center py-8 text-[#666]`}>
           <BarChart3 size={32} className="mx-auto mb-2 text-gray-300" />
           No jobs with cost data yet.<br />
           <span className="text-xs">Add agreed amounts and log labour/materials against jobs to see costs here.</span>
@@ -362,7 +363,7 @@ export default function Costs() {
         const totRemaining = totBudget > 0 ? totBudget - totalSpent : null
 
         return (
-          <div key={j.id} className="bg-white border border-black/[0.12] rounded-xl overflow-hidden mb-3">
+          <div key={j.id} className={`${SURFACE} overflow-hidden mb-3`}>
             {/* Header */}
             <div className="flex items-start gap-3 px-4.5 pt-3.5 pb-3 border-b border-black/[0.12] bg-[#fafaf8] flex-wrap" style={{ paddingLeft: 18, paddingRight: 18 }}>
               <Link to={`/jobs/${j.id}`} title="Open this job"
