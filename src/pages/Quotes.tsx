@@ -210,6 +210,9 @@ export default function Quotes() {
       dur: all.days ? `${all.days.toFixed(1)} days` : '',
       coatRows: all.coatRows,
       lines: all.lines,
+      // combineProblems has already refused a mixed set, so every() is exact
+      // here rather than a guess at which way to lean.
+      noGst: chosen.every(x => ((x.state ?? {}) as any).noGst === true),
       biz,
       origin: window.location.origin,
     }))

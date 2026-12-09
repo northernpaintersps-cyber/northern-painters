@@ -72,6 +72,21 @@ export function buildQuoteHTML(o: {
   /** `part` is set only when the quote is priced in groups. */
   coatRows: { sub: string; sys: string; coats: string; app: string; mat: string; part?: string }[]
   lines: { desc: string; total: number }[]
+  /**
+   * No GST on this job.
+   *
+   * A quote PRECEDES the job, so nothing out here can look up whether the
+   * job will be cash — which is why every quote used to carry the 10% note
+   * regardless, and why this has to be told rather than derived.
+   *
+   * Set, the pricing total reads "Total" instead of "Total ex GST" and the
+   * GST note is left out altogether. Not replaced with a note saying there
+   * is no GST: the rule the messages settled on is that where there is no
+   * GST the document says the amount and nothing about tax, and "cash job"
+   * in writing on a document the client keeps is a different conversation
+   * from the one a quote is having.
+   */
+  noGst?: boolean
   origin: string
 }): string {
   const esc = (v: any) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -164,9 +179,9 @@ ${coatBody ? `<h2>Coating System</h2>
 ${o.lines.map(l => `<tr><td>1</td><td>${esc(l.desc)}</td><td style="text-align:right">${money(l.total)}</td><td style="text-align:right;font-weight:600">${money(l.total)}</td></tr>`).join('')}
 </tbody>
 <tfoot>
-<tr><td colspan="2"></td><td style="text-align:right;padding:7px 10px;border:1px solid #ddd;font-weight:700">Total ex GST</td><td class="tot-row">${money(exGST)}</td></tr>
-</tfoot></table>
-<div class="gst-note">Note: 10% GST to be added on top of the quoted price. Total inc. GST: <strong>${money(incOf(exGST))}</strong></div>${o.biz?.quote_valid_days ? `
+<tr><td colspan="2"></td><td style="text-align:right;padding:7px 10px;border:1px solid #ddd;font-weight:700">${o.noGst ? 'Total' : 'Total ex GST'}</td><td class="tot-row">${money(exGST)}</td></tr>
+</tfoot></table>${o.noGst ? '' : `
+<div class="gst-note">Note: 10% GST to be added on top of the quoted price. Total inc. GST: <strong>${money(incOf(exGST))}</strong></div>`}${o.biz?.quote_valid_days ? `
 <p style="font-size:11px;color:#666;margin-top:6px">This quotation is valid for ${o.biz.quote_valid_days} days from the date issued.</p>` : ''}
 <h2>Variations Clause</h2>
 <p>Any changes, additional works or variations requested by the client or builder will require a written variation order or revised quotation and may incur additional charges. Work will not proceed on variations until written approval is received.</p>

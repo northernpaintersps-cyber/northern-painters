@@ -138,6 +138,35 @@ eq(piecePrice(null, null), 0, 'and an unpriced build is zero, not NaN')
      'a blank site on one of them is not a conflict')
 }
 
+// ── A cash quote and an invoiced one are not one document ──
+// The combined document has ONE price table, one total and one GST note. So
+// a mixed pair either prints the note over work that carries no GST, or drops
+// it from work that does and under-quotes that work by 10%. Neither is
+// visible on the page afterwards, which is why this refuses rather than
+// choosing.
+{
+  const g = (noGst: boolean | undefined) => ({
+    client: 'Whelan', address: '12 Esmonde St', locked_price: 5000, quote_ex_gst: 5000,
+    state: noGst === undefined ? {} : { noGst },
+  })
+
+  const mixed = combineProblems([g(true), g(false)])
+  ok(mixed.some(p => p.includes('cash quote')), 'a cash quote and an invoiced one is refused')
+
+  eq(combineProblems([g(true), g(true)]), [], 'two cash quotes combine cleanly')
+  eq(combineProblems([g(false), g(false)]), [], 'and so do two invoiced ones')
+
+  // An older quote has no flag at all. That has to read as on the books — the
+  // default everywhere else — or every quote saved before today would stop
+  // combining with every quote saved after it.
+  eq(combineProblems([g(undefined), g(undefined)]), [],
+     'two quotes saved before the flag existed still combine')
+  eq(combineProblems([g(undefined), g(false)]), [],
+     'and a quote with no flag combines with an invoiced one')
+  ok(combineProblems([g(undefined), g(true)]).some(p => p.includes('cash quote')),
+     'while no flag against an explicit cash quote is the conflict it looks like')
+}
+
 // ── The schedule a build produces ───────────────────────────
 {
   const rows = coatRowsFor(subs({ ceilings: 120, eaves: 45 }), { ceilings: { product: 'Dulux Ceiling White', colour: 'Vivid White' } })

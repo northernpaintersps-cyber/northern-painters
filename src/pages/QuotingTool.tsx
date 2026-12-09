@@ -241,6 +241,14 @@ export default function QuotingTool() {
   const [address, setAddress] = useState('')
   const [jobType, setJobType] = useState(JOB_TYPES[0])
   const [terms, setTerms] = useState(QUOTE_TERMS[0])
+  /**
+   * Cash job — no GST on this quote.
+   *
+   * Lives on the QUOTE, not looked up from the job, because the quote comes
+   * first: there is no job yet to ask. It is the one thing about a cash job
+   * that has to be known before the work is won.
+   */
+  const [noGst, setNoGst] = useState(false)
 
   // 1b. Documents & scope
   const [docs, setDocs] = useState<ExtractDoc[]>([])
@@ -804,7 +812,7 @@ export default function QuotingTool() {
    * disagreement you only find out about in front of the client.
    */
   const headlineEx = partPriced ? split.total : adjTotalEx
-  const headlineGst = exToGST(headlineEx)
+  const headlineGst = noGst ? 0 : exToGST(headlineEx)
   const quotePrice = typeof lockedPrice === 'number' && lockedPrice > 0
     ? (lockedPrice as number)
     : partPriced ? split.total : baseQuotePrice
@@ -1633,7 +1641,7 @@ export default function QuotingTool() {
   // Everything needed to rebuild this quote exactly
   function captureState() {
     return {
-      client, address, jobType, terms, substrates, prep, ceilingHeight, access,
+      client, address, jobType, terms, noGst, substrates, prep, ceilingHeight, access,
       coats, processes, prepLevels, consPrep, consTotal, consByPart, consNotes, extraMats, matPins,
       painters, travelKm, equip, siteNotes, logisticsNotes, estimate, lockedPrice, rooms,
       finishSpecs, priceMode, unitRates, extraServices,
@@ -1671,6 +1679,7 @@ export default function QuotingTool() {
   function restoreState(d: Row) {
     setClient(d.client ?? ''); setAddress(d.address ?? ''); setJobType(d.jobType ?? JOB_TYPES[0])
     setTerms(d.terms ?? QUOTE_TERMS[0])
+    setNoGst(!!d.noGst)
     setSubstrates(normaliseSubstrates(d.substrates ?? d.qty))
     setFinishSpecs(d.finishSpecs ?? {})
     setSplitOn(!!d.splitOn)
@@ -1934,6 +1943,7 @@ export default function QuotingTool() {
       lines: all ? all.lines
         : splitting ? partLines(shownParts)
         : [{ desc: `${jobType} (labour & materials)`, total: price }],
+      noGst,
       biz,
       origin: window.location.origin,
     }))
@@ -2016,6 +2026,17 @@ export default function QuotingTool() {
                 <select value={terms} onChange={e => setTerms(e.target.value)} className={INP}>
                   {QUOTE_TERMS.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
+              </Field>
+              <Field label="GST">
+                <label className="flex items-center gap-2 text-[12.5px] py-1.5 cursor-pointer">
+                  <input type="checkbox" checked={noGst} onChange={e => setNoGst(e.target.checked)} />
+                  <span>Cash job — no GST</span>
+                </label>
+                <div className="text-[10.5px] text-[#666] mt-0.5">
+                  {noGst
+                    ? 'The quote shows one total and says nothing about tax.'
+                    : 'The quote adds the 10% GST note under the price.'}
+                </div>
               </Field>
             </div>
           </Card>
@@ -3445,8 +3466,13 @@ export default function QuotingTool() {
                         </div>
                       )}
                       <div className="grid grid-cols-3 gap-2.5 mt-2">
-                        {([['Total ex GST', headlineEx, true], ['GST (10%)', headlineGst, false],
-                           ['Total inc GST', headlineEx + headlineGst, false]] as [string, number, boolean][]).map(([l, v, hl]) => (
+                        {((noGst
+                          // A cash job has one figure, so three tiles showing
+                          // it, zero and it again is just noise.
+                          ? [['Total (cash — no GST)', headlineEx, true]]
+                          : [['Total ex GST', headlineEx, true], ['GST (10%)', headlineGst, false],
+                             ['Total inc GST', headlineEx + headlineGst, false]]
+                        ) as [string, number, boolean][]).map(([l, v, hl]) => (
                           <div key={l}>
                             <div className="text-[10px] text-[#666] font-semibold uppercase mb-0.5">{l}</div>
                             <div className="text-base font-bold" style={hl ? { color: '#2563eb' } : undefined}>{fmtCurrency(v)}</div>

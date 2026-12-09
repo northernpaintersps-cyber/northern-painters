@@ -147,9 +147,19 @@ export const unpricedSections = (sections: QuoteSection[], activeId: string): st
  * Two quotes for different clients or different sites joined into one
  * document is the mistake worth refusing outright: it would print one
  * client's name over another's work, with a total covering both.
+ *
+ * A cash quote and an invoiced one is the same class of mistake. The GST note
+ * belongs to the whole document — there is one price table and one total —
+ * so either it goes over work that carries no GST, or it is dropped from work
+ * that does and the job is under-quoted by 10%. Neither is recoverable by
+ * looking at the page, so this refuses rather than picking one.
  */
 export function combineProblems(
-  rows: Array<{ client?: string | null; address?: string | null; locked_price?: number | null; quote_ex_gst?: number | null }>,
+  rows: Array<{
+    client?: string | null; address?: string | null
+    locked_price?: number | null; quote_ex_gst?: number | null
+    state?: unknown
+  }>,
 ): string[] {
   const out: string[] = []
   if (rows.length < 2) return ['Pick at least two quotes to combine.']
@@ -165,6 +175,14 @@ export function combineProblems(
   const unpriced = rows.filter(r => piecePrice(r.locked_price, r.quote_ex_gst) <= 0).length
   if (unpriced)
     out.push(`${unpriced} of them has no price yet — open it and lock a price first.`)
+
+  // An older quote has no flag at all, which reads as on the books — the same
+  // default the rest of the app uses, and the one that leaves every existing
+  // quote combining exactly as it did.
+  const cash = new Set(rows.map(r => (r.state as any)?.noGst === true))
+  if (cash.size > 1)
+    out.push('One of these is a cash quote and another is not. '
+      + 'A combined document has one total and one GST note, so they cannot share it.')
 
   return out
 }
