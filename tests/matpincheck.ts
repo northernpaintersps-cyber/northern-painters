@@ -11,6 +11,7 @@
 // or out of the job, which is what most of this file is about.
 
 import { partMaterials, partPaintTotal, allocateMaterials } from '@/lib/partMaterials'
+import { directCosts, priceGroups } from '@/lib/quoteSplit'
 
 let fail = 0
 const ok = (c: boolean, m: string) => { if (!c) { fail++; console.log('FAIL', m) } else console.log('ok  ', m) }
@@ -116,6 +117,54 @@ const ids = defs.map(d => d.id)
      'a product on no surface reaches no part on its own')
   eq(allocateMaterials(odd, {}, { Odd: 'in' }, ids).byPart, { in: 40 },
      'but it can be allocated to one by hand')
+}
+
+// ── A pin carries no junk into the price ──────────────
+//
+// Everything above checks the allocation. This checks what the PRICE does
+// with it, which is where a bad figure actually hurts.
+//
+// A pinned figure reaches priceGroups straight from the caller, where the
+// by-surface figures have been through directCosts and come out sanitised.
+// So a junk cost — a price field someone typed a stray character into — used
+// to price the pinned part at NaN while the very same product unpinned
+// priced at zero. A NaN spreads to the part total and from there to the
+// quote, and a NaN on a quote in front of a client is the worst failure
+// this code has.
+{
+  const parts = [{ id: 'in', label: 'Interior', keys: ['walls'] },
+                 { id: 'ex', label: 'Exterior', keys: ['weatherboards'] }]
+  const priceWith = (pins: Record<string, string> | undefined, cost: number) => {
+    const alloc = allocateMaterials(
+      [{ product: 'Odd', size: '10L', litres: 10, cost }],
+      { Odd: { walls: 10 } }, pins, parts.map(x => x.id))
+    const direct = directCosts({
+      keys: ['walls', 'weatherboards'],
+      labourByKey: { walls: 1000, weatherboards: 1000 },
+      materialsByKey: alloc.byKey, materialsByPart: alloc.byPart,
+    })
+    return priceGroups(parts, direct, {
+      labourCost: 2000, materialsTotal: 500, adjLab: 2000, adjMat: 500,
+      contingency: 0, waste: 0, overheadPct: 0, travelCost: 0,
+      consTotal: 0, equipTotal: 0, extraMatTotal: 0, adjusted: true,
+    } as any)
+  }
+
+  for (const [label, junk] of [['NaN', NaN], ['Infinity', Infinity]] as const) {
+    for (const [how, pins] of [['unpinned', undefined],
+                               ['pinned', { Odd: 'ex' }]] as Array<[string, any]>) {
+      const ps = priceWith(pins, junk as number)
+      ok(ps.every(x => Number.isFinite(x.total)),
+         `a ${label} cost ${how} leaves every part total a real number`)
+      ok(ps.every(x => Number.isFinite(x.materials)),
+         `a ${label} cost ${how} leaves every materials figure a real number`)
+    }
+  }
+
+  // A good figure still prices, so the coercion has not flattened the real case.
+  const good = priceWith({ Odd: 'ex' }, 500)
+  ok(good[1].materials > good[0].materials,
+     'and a real pinned cost still lands on the part it was pinned to')
 }
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed')

@@ -351,15 +351,23 @@ export function priceGroups(
   // Pinned labour is the part's own, exactly as labour that arrived through
   // one of its surfaces: contingency applies to it, a hand-set total scales
   // it by the same ratio, and travel follows it.
+  // Every figure below is coerced, not just defaulted. `?? 0` catches an
+  // absent one and lets a NaN through, and a NaN here spreads to the part's
+  // total and from there to the quote — which is the worst failure a quote
+  // has. The by-surface figures were already safe because directCosts
+  // sanitises them on the way in; a PINNED one came straight from the
+  // caller, so a junk price on a pinned product priced that part at NaN
+  // while the same product unpinned priced at zero.
+  const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0)
   const labOf = (d: PartDef) =>
-    d.keys.reduce((t, k) => t + (direct.labour[k] ?? 0), 0)
-    + (direct.labourByPart?.[d.id] ?? 0)
+    d.keys.reduce((t, k) => t + n(direct.labour[k]), 0)
+    + n(direct.labourByPart?.[d.id])
   // Pinned materials are the part's own in exactly the way pinned labour is:
   // waste applies to them, a hand-set materials total scales them by the same
   // ratio, and they sit in the part's share of the shared costs.
   const matOf = (d: PartDef) =>
-    d.keys.reduce((t, k) => t + (direct.materials[k] ?? 0), 0)
-    + (direct.materialsByPart?.[d.id] ?? 0)
+    d.keys.reduce((t, k) => t + n(direct.materials[k]), 0)
+    + n(direct.materialsByPart?.[d.id])
 
   // Phase labour that belongs to no surface is part of the job and has to be
   // carried; it rides with the shared costs rather than vanishing.
@@ -370,7 +378,6 @@ export function priceGroups(
   const totalDirect = totalRawLab + totalRawMat
 
   // A hand-set override moves every group by the same ratio.
-  const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0)
   const labScale = p.labourCost > 0 ? n(p.adjLab) / p.labourCost : (totalRawLab > 0 ? 0 : 1)
   const matScale = p.materialsTotal > 0 ? n(p.adjMat) / p.materialsTotal : (totalRawMat > 0 ? 0 : 1)
 
