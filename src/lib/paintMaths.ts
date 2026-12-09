@@ -126,6 +126,75 @@ export function tinTotals(
   }, { litres: 0, cost: 0, tins: 0 })
 }
 
+/** A paint row, as much of it as these two functions need. */
+type TinRow = { product?: string; part?: string; qty?: Record<number, number>; price?: Record<number, number> }
+
+/**
+ * The tin money per part, dropping an assignment whose part is gone.
+ *
+ * A part deleted, or the split basis changed from groups to services, leaves
+ * every id behind it dangling. Left in, the money would sit against a part
+ * that no longer exists — so it falls back to being shared across the parts
+ * that do, which is the same answer `allocateMaterials` gives a pin left
+ * behind by a deleted part.
+ *
+ * That matters beyond the money: an assignment is what makes the quote price
+ * from its parts rather than from the shared percentages, and a stale id
+ * would flip that for a part nobody can see.
+ *
+ * `partIds` omitted means there is no split to check against, and every
+ * assignment is kept as typed.
+ */
+export function tinsByPart(
+  rows: TinRow[] | null | undefined, partIds?: string[] | null,
+): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const r of rows ?? []) {
+    const id = String(r?.part ?? '').trim()
+    if (!id) continue
+    if (partIds && !partIds.includes(id)) continue
+    out[id] = (out[id] ?? 0) + tinTotals(r.qty ?? {}, r.price ?? {}).cost
+  }
+  return out
+}
+
+/**
+ * Rebuilt rows, carrying over what was assigned by hand.
+ *
+ * Regenerating the estimate replaces every paint row with one per product
+ * from the library — which silently threw away the part each row had been
+ * assigned to. The litres and the tins are the generator's to decide again;
+ * the part is not, it is a decision somebody made.
+ *
+ * Matched on PRODUCT NAME, because that is what the row is to the person who
+ * assigned it, and the ids are freshly minted on every rebuild. Case and
+ * surrounding space are ignored, so a product relisted as "Wash & Wear" keeps
+ * the part it was given as "wash & wear".
+ *
+ * Where the same product was on TWO parts — the same low sheen bought for the
+ * interior and the exterior, as two rows — the rebuild has one row to put it
+ * on and cannot honour both. It carries over NOTHING for that product rather
+ * than picking one: an assignment that comes back visibly empty gets made
+ * again, and one that comes back quietly half right does not.
+ */
+export function keepTinParts<T extends TinRow>(fresh: T[], previous: TinRow[] | null | undefined): T[] {
+  const key = (v: unknown) => String(v ?? '').trim().toLowerCase()
+  const AMBIGUOUS = Symbol('two parts')
+  const was = new Map<string, string | typeof AMBIGUOUS>()
+  for (const r of previous ?? []) {
+    const k = key(r?.product)
+    const part = String(r?.part ?? '').trim()
+    if (!k || !part) continue
+    const seen = was.get(k)
+    if (seen === undefined) was.set(k, part)
+    else if (seen !== part) was.set(k, AMBIGUOUS)
+  }
+  return fresh.map(r => {
+    const part = was.get(key(r.product))
+    return typeof part === 'string' ? { ...r, part } : r
+  })
+}
+
 /** Litres bought less litres needed — what is left over, or short. */
 export const litresSpare = (bought: number, needed: number): number =>
   Math.round(((Number(bought) || 0) - (Number(needed) || 0)) * 10) / 10

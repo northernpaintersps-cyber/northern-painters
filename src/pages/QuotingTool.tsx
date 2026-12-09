@@ -42,7 +42,7 @@ import SiteMediaRail from '@/components/SiteMediaRail'
 import DrivePickerButton from '@/components/DrivePickerButton'
 import {
   TIN_SIZES, TIN_LABEL, tinLitres, perLitrePrice, litresNeeded, litreCost,
-  suggestTins, tinTotals, litresSpare,
+  suggestTins, tinTotals, litresSpare, tinsByPart, keepTinParts,
 } from '@/lib/paintMaths'
 import VisitInfoPanel from '@/components/VisitInfoPanel'
 import { visitSummary, type VisitSummary } from '@/lib/visitSummary'
@@ -681,8 +681,8 @@ export default function QuotingTool() {
    * charges a part and the figure on the row cannot disagree.
    */
   const paintByPart = useMemo(
-    () => sumByPart(paintRows.map(r => ({ cost: tinTotals(r.qty, r.price).cost, part: r.part }))),
-    [paintRows])
+    () => tinsByPart(paintRows, splitParts.length ? splitParts.map(p => p.id) : undefined),
+    [paintRows, splitParts])
   const extraMatByPart = useMemo(() => sumByPart(extraMats), [extraMats])
 
   const subtotal = labourCost + materials.total + consEffective + equipTotal
@@ -1586,9 +1586,14 @@ export default function QuotingTool() {
       setAdjMat(materials.total)
       setLaHpd(rates.hpd)
       setLaRates(painters.map(p => p.rate))
-      setPaintRows(materials.rows.length
-        ? materials.rows.map(r => newPaintRow(r.product, r.litres))
-        : [newPaintRow('', 0)])
+      // Regenerating decides the litres and the tins again. It does not get
+      // to decide which part a drum was bought for — that is somebody's
+      // decision, and it used to be thrown away here without a word.
+      setPaintRows(prev => keepTinParts(
+        materials.rows.length
+          ? materials.rows.map(r => newPaintRow(r.product, r.litres))
+          : [newPaintRow('', 0)],
+        prev))
     } catch (e: any) { setGenErr(e?.message ?? 'Quote generation failed') } finally { setGenBusy(false) }
   }
 
