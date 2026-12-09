@@ -99,5 +99,37 @@ const sum = (ps: ReturnType<typeof priceGroups>) => r2(ps.reduce((t, p) => t + p
   eq(sum(ps), r2(3000 * 1.1 + 800 * 1.1), 'and the job is its own total plus overhead, as before')
 }
 
+// ── A pin left behind by a deleted part ───────────────
+// A part deleted, or the split basis changed from groups to services, leaves
+// every pin behind it pointing at an id that no longer exists. The money has
+// to come back to the parts that do exist rather than sitting on nothing —
+// the same answer allocateMaterials gives a stale material pin and tinsByPart
+// gives a stale paint row.
+//
+// This held already. It is pinned here because it held by accident: `assigned`
+// sums over the LIVE parts, so an unknown id contributes nothing to it and
+// falls into the spare by itself. Someone summing over Object.values of the
+// pin map instead — which reads as the more obvious way to total it — would
+// take the ghost's money out of the quote without changing a visible figure.
+{
+  for (const [field, byField] of [
+    ['consTotal', 'consByPart'], ['equipTotal', 'equipByPart'],
+    ['extraMatTotal', 'extraMatByPart'],
+  ] as const) {
+    const ghost = price({ [field]: 800, [byField]: { 'grp-deleted': 300 } })
+    const none = price({ [field]: 800 })
+    eq(totals(ghost), totals(none),
+       `${field}: a pin on a deleted part prices exactly as no pin at all`)
+    eq(sum(ghost), 3800, `${field}: and the job still carries its whole figure`)
+
+    // One live pin and one ghost: the live one is honoured, the ghost's money
+    // goes back into what the rest share.
+    const mixed = price({ [field]: 800, [byField]: { ex: 500, 'grp-deleted': 300 } })
+    eq(sum(mixed), 3800, `${field}: a live pin beside a ghost leaves the job whole`)
+    eq(totals(mixed), totals(price({ [field]: 800, [byField]: { ex: 500 } })),
+       `${field}: and prices as though the ghost were not there`)
+  }
+}
+
 console.log(fail ? `\n${fail} FAILED` : '\nall passed')
 process.exit(fail ? 1 : 0)

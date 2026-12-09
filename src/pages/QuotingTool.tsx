@@ -659,7 +659,12 @@ export default function QuotingTool() {
    * per-part figures come to more than the typed total, their sum is the
    * figure: they are the more specific statement.
    */
-  const consIndividual = Object.keys(consByPart).length > 0
+  // Counted over the LIVE parts, like the sum below it. A part deleted leaves
+  // its figure behind, and reading the raw keys would call the quote
+  // individually-costed on behalf of a part nobody can see.
+  const consIndividual = splitParts.length
+    ? splitParts.some(d => consByPart[d.id] != null)
+    : Object.keys(consByPart).length > 0
   const consOwn = Math.round(splitParts
     .reduce((t, d) => t + (consByPart[d.id] ?? 0), 0) * 100) / 100
   const consEffective = consIndividual ? Math.max(consTotal, consOwn) : consTotal
