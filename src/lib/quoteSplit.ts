@@ -391,7 +391,10 @@ export function priceGroups(
    * only the unset groups — so fixing one group's scaffold does not quietly
    * move another's.
    */
-  const splitCost = (rawTotal: number, byPart: Record<string, number> | undefined) => {
+  const splitCost = (
+    rawTotal: number, byPart: Record<string, number> | undefined,
+    by: number[] = shares,
+  ) => {
     // Coerced, because one absent figure here used to turn every group's
     // price into NaN — and a NaN on a quote is the worst failure available.
     const total = Number.isFinite(Number(rawTotal)) ? Number(rawTotal) : 0
@@ -399,10 +402,10 @@ export function priceGroups(
     const hasOwn = defs.map(d => own[d.id] != null)
     const assigned = defs.reduce((t, d) => t + (Number(own[d.id]) || 0), 0)
     const spare = Math.max(0, total - assigned)
-    const restShare = defs.reduce((t, _d, i) => t + (hasOwn[i] ? 0 : shares[i]), 0)
+    const restShare = defs.reduce((t, _d, i) => t + (hasOwn[i] ? 0 : by[i]), 0)
     return (i: number) => hasOwn[i]
       ? (Number(own[defs[i].id]) || 0)
-      : (restShare > 0 ? spare * (shares[i] / restShare) : 0)
+      : (restShare > 0 ? spare * (by[i] / restShare) : 0)
   }
 
   /**
@@ -418,18 +421,28 @@ export function priceGroups(
   /**
    * Travel, where a part pays its own.
    *
-   * The quote's travel is apportioned by labour — driving to a job is paid
-   * for in hours on site — but a part can name its own figure, and then the
-   * quote's is shared over only the parts that did not, re-based over their
-   * labour alone. Otherwise naming the exterior's travel would quietly move
-   * the interior's.
+   * Apportioned by LABOUR, not by total cost, and a part may name its own
+   * figure — and then the quote's travel is shared over only the parts that
+   * did not, re-based over their labour alone.
+   *
+   * The same remainder rule as consumables, hire and extras, which it did not
+   * used to use. It shared the quote's WHOLE figure over the unnamed parts
+   * instead of what was left of it, and the result was discontinuous: on a
+   * $400 quote, naming the exterior's travel at $300 charged $700, and then
+   * naming the interior's at $100 dropped the quote to $400. Adding a cost
+   * took $300 off the price.
+   *
+   * It was defended in a comment as stopping one part's figure from quietly
+   * moving another's, but it did not — the interior's share went from $240 to
+   * $400 either way, just upward instead of down. The only difference was
+   * whether the parts still added up to the quote.
    */
-  const ownTravel = defs.map(d => p.byPart?.[d.id]?.travelCost)
-  const travelSet = ownTravel.map(v => v !== undefined && v !== null)
-  const restLabShare = defs.reduce((t, _, i) => t + (travelSet[i] ? 0 : labShares[i]), 0)
-  const travelOf = (i: number) => travelSet[i]
-    ? n(ownTravel[i])
-    : (restLabShare > 0 ? n(p.travelCost) * (labShares[i] / restLabShare) : 0)
+  const travelOf = splitCost(p.travelCost, Object.fromEntries(
+    defs.flatMap(d => {
+      const own = p.byPart?.[d.id]?.travelCost
+      return own === undefined || own === null ? [] : [[d.id, n(own)] as const]
+    }),
+  ), labShares)
 
   const consOf = splitCost(p.consTotal, p.consByPart)
   const equipOf = splitCost(p.equipTotal, p.equipByPart)

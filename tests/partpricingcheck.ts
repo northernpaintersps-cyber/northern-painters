@@ -112,16 +112,49 @@ const run = (pricing: Partial<PricingInput>, npByPart?: Record<string, number>) 
      'the baseline split carries travel inside each part’s shared costs')
 
   const own = run({ byPart: { [EXT]: { travelCost: 300 } } })
-  ok(own.parts[0].total > plain.parts[0].total,
-     'with the exterior paying its own travel, the quote’s travel falls to the interior alone')
+  ok(own.parts[1].shared > plain.parts[1].shared,
+     'the exterior naming its own travel carries more of it')
+  ok(own.parts[0].shared < plain.parts[0].shared,
+     'and the interior carries less — the $300 the exterior named is $300 of the quote’s $400, '
+     + 'not $300 on top of it')
 
-  // The point of re-basing: naming one part's travel must not leave the
-  // quote's figure half-charged, nor charge it twice.
-  const bothOwn = run({ byPart: { [INT]: { travelCost: 100 }, [EXT]: { travelCost: 300 } } })
-  const sharedSum = bothOwn.parts.reduce((t, p) => t + p.shared, 0)
-  const noTravel = run({ travelCost: 0, byPart: { [INT]: { travelCost: 0 }, [EXT]: { travelCost: 0 } } })
-  near(sharedSum - noTravel.parts.reduce((t, p) => t + p.shared, 0), 400,
-     'when every part names its own travel, exactly those figures are charged')
+  /**
+   * How much travel the quote charges in total, whatever anybody named.
+   *
+   * This is the property that matters, and it did not used to hold. Travel
+   * shared the quote's WHOLE figure over the unnamed parts rather than what
+   * was left of it, so on this $400 quote:
+   *
+   *   nobody names it          $400
+   *   the exterior names $300  $700
+   *   the interior names $100  $500
+   *   both name theirs         $400
+   *
+   * Naming one part's travel charged it twice over, and then naming the
+   * second part's took $300 OFF the quote. Adding a cost reduced the price.
+   * Travel now uses the same remainder rule as consumables, hire and extras:
+   * a named part takes its figure, the rest share what is left.
+   */
+  const travelCharged = (r: ReturnType<typeof run>) => {
+    const none = run({ travelCost: 0, byPart: { [INT]: { travelCost: 0 }, [EXT]: { travelCost: 0 } } })
+    return r.parts.reduce((t, x) => t + x.shared, 0)
+      - none.parts.reduce((t, x) => t + x.shared, 0)
+  }
+
+  for (const [label, byPart] of [
+    ['nobody names it', undefined],
+    ['the exterior names $300', { [EXT]: { travelCost: 300 } }],
+    ['the interior names $100', { [INT]: { travelCost: 100 } }],
+    ['both name theirs', { [INT]: { travelCost: 100 }, [EXT]: { travelCost: 300 } }],
+    ['a part names zero', { [EXT]: { travelCost: 0 } }],
+    ['a part names more than the quote', { [EXT]: { travelCost: 900 } }],
+  ] as Array<[string, any]>) {
+    const charged = travelCharged(run(byPart ? { byPart } : {}))
+    // Naming more than the whole figure is honoured as typed; everything else
+    // adds up to the quote's travel exactly.
+    near(charged, byPart?.[EXT]?.travelCost === 900 ? 900 : 400,
+       `${label}: the quote charges the travel it says it does`)
+  }
 }
 
 // ── A part with its own crew ────────────────────────────────

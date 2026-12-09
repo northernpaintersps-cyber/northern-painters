@@ -731,7 +731,14 @@ export default function QuotingTool() {
    */
   const pricingByPart = useMemo(() => {
     const out: Record<string, { waste?: number; contingency?: number; overheadPct?: number; travelCost?: number }> = {}
+    // A part's settings outlive the part. Deleting one, or switching the split
+    // from groups to services, leaves its entry behind — and an entry here is
+    // what makes the quote price from its parts rather than from the shared
+    // percentages, so a stale one would flip that on behalf of a part nobody
+    // can see. Same rule as a paint row's part and a material pin.
+    const live = new Set(splitParts.map(x => x.id))
     for (const [id, v] of Object.entries(partSettings)) {
+      if (splitParts.length && !live.has(id)) continue
       const mine: any = {}
       for (const f of ['waste', 'contingency', 'overheadPct', 'travelCost'] as const) {
         if (typeof v?.[f] === 'number') mine[f] = v[f]
@@ -739,7 +746,7 @@ export default function QuotingTool() {
       if (Object.keys(mine).length) out[id] = mine
     }
     return out
-  }, [partSettings])
+  }, [partSettings, splitParts])
 
   /** Crew size each part decided for itself, for the steps that land in it. */
   const npByPart = useMemo(() => Object.fromEntries(
