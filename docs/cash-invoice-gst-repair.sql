@@ -132,6 +132,38 @@ order by 1;
 -- `agreed_ex_gst` is treated as the figure that was agreed, and is NOT
 -- recalculated — it is the one of the three that was always right.
 -- `received` is NOT touched: what arrived in the bank is a fact.
+--
+-- THAT ASSUMPTION IS THE WHOLE DECISION. Where a client paid the
+-- GST-inclusive figure, it decides who is out of pocket:
+--
+--   · if the ex-GST figure is what was quoted, the client overpaid and is
+--     owed the difference, and this update is right;
+--   · if the GST-INCLUSIVE figure is what was quoted and someone typed the
+--     ex field and let the app gross it up, then nothing is owed and it is
+--     `agreed_ex_gst` that needs correcting instead — this update would
+--     silently write off money that was properly earned.
+--
+-- The rows cannot tell you which. Run step 1 and ask that question of each
+-- row it returns BEFORE running this, and prefer a targeted update naming
+-- the invoice over this sweep whenever only a few rows are affected.
+--
+-- RUN HISTORY
+--
+-- 2026-12-09, 9 invoices on cash jobs, 1 carrying GST:
+--   NP-9435_1_Painting_services_56_leycester_st — Jenny Dew, 12 Oct 2026,
+--   stored 535 ex + 53.50 GST = 588.50, received 588.50.
+--   Quoted $535 cash (confirmed), so the client overpaid by $53.50 and is
+--   owed it. Repaired with the targeted statement below rather than this
+--   sweep. The $53.50 was never on a BAS: the invoice carries
+--   extra.off_books = true, which bas.ts excludes before summing GST.
+--
+--   Still open: the $53.50 back to Jenny Dew, as a refund or a credit.
+--   Nothing here does that — it is a payment, not a data fix.
+--
+-- update np_invoices
+-- set gst = 0, total_inc_gst = 535
+-- where id = 'NP-9435_1_Painting_services_56_leycester_st'
+--   and user_id = '805ea4f7-37b9-4031-8096-24f63ad98346';
 
 update np_invoices i
 set gst = 0,
