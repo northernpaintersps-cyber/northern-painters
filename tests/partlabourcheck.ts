@@ -102,6 +102,49 @@ ok(near(int(after.parts).total - int(before.parts).total,
 ok(near(int(after.parts).labour + ext(after.parts).labour, after.labourCost),
   'and the parts still carry every hour of labour between them')
 
+// ── ...including once the labour figure is overridden ────
+//
+// Everything above runs with adjLab equal to the raw labour, where labScale
+// is 1. That is the case this file was written against, and it is the case
+// where the bug below could not show.
+//
+// Unattributed labour — a phase covering no surface, which is exactly what
+// masking, a site set-up and a clean-down are — was added OUTSIDE labScale.
+// So the labour override did not cover the whole job's labour, and pinning
+// such a phase changed the quote instead of only moving money inside it:
+//
+//   masking 800 of a 4000 labour total, calculator says 4800
+//     unpinned   3200 x 1.2 + 800 = 4640
+//     pinned      4000 x 1.2       = 4800     <- $160 appeared
+//
+// With the calculator saying 2000 it took $400 off, and saying nothing at all
+// it charged $800 of labour the quote had set to zero.
+{
+  const ALL = [...PAINTING, MASK_EXT]
+  const rawLabour = ALL.reduce((t, x) => t + stepLabour(x, RATE), 0)
+
+  for (const adjLab of [rawLabour, rawLabour * 1.2, rawLabour * 0.5, 0]) {
+    const loose = run(ALL, { adjLab })
+    const pinned = run([...PAINTING, { ...MASK_EXT, part: 'p-ext' }], { adjLab })
+
+    ok(near(sum(loose.parts), sum(pinned.parts)),
+      `at adjLab ${adjLab}: the quote total is the same pinned or not`)
+
+    // The figure the quote itself charges for labour is adjLab. The parts have
+    // to carry exactly that between them, pinned or not, or the split and the
+    // headline are telling the client different things.
+    ok(near(int(loose.parts).labour + ext(loose.parts).labour, adjLab),
+      `at adjLab ${adjLab}: unpinned, the parts carry the overridden labour and no more`)
+    ok(near(int(pinned.parts).labour + ext(pinned.parts).labour, adjLab),
+      `at adjLab ${adjLab}: and pinned, the same`)
+  }
+
+  // The specific arithmetic from the comment, so the regression is named.
+  const at48 = run([...PAINTING, MASK_EXT], { adjLab: rawLabour * 1.2 })
+  ok(near(int(at48.parts).labour + ext(at48.parts).labour, rawLabour * 1.2),
+    'an unpinned masking phase no longer rides outside the labour override')
+}
+
 // ── A pin beats the surfaces it covers ───────────────────────
 const crossed = run([
   // A step that paints interior surfaces, pinned to the exterior anyway.

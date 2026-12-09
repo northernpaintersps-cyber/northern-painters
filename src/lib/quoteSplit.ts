@@ -486,7 +486,26 @@ export function priceGroups(
       const shared = consOf(i) + equipOf(i)
       return { d, labour, materials, shared, total: labour + materials + shared }
     }
-    const labour = (rawLab[i] * labScale + direct.unattributedLabour * share)
+    /**
+     * The labour override reaches the unattributed labour too.
+     *
+     * It used to be added raw, outside labScale, and a phase covering no
+     * surface is exactly what unattributed labour IS — masking, a site set-up,
+     * a clean-down. So on a job with any of it, the labour override did not
+     * cover the whole job's labour, and PINNING that phase changed the quote:
+     *
+     *   masking 800 of a 4000 labour total, calculator says 4800
+     *     unpinned   3200 x 1.2 + 800 = 4640
+     *     pinned      4000 x 1.2       = 4800
+     *
+     * so pinning the masking added $160 to a quote it was supposed only to
+     * move money inside. With the calculator saying 2000 it took $400 off,
+     * and saying nothing it charged $800 of labour the quote had set to zero.
+     *
+     * It held wherever adjLab equalled the raw labour — labScale is 1 there,
+     * and that is the case every existing test used.
+     */
+    const labour = (rawLab[i] + direct.unattributedLabour * share) * labScale
       * (1 + pctOf(i, 'contingency') / 100)
     // Paint and extra materials scale together, because the quote's materials
     // override covers both; consumables ride in after, before waste. Waste
