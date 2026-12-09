@@ -277,6 +277,16 @@ export interface PricingInput {
   /** The adjustment fields, seeded from the above and editable. */
   adjLab: number
   adjMat: number
+  /**
+   * The hand-set materials figure for named parts — the tins bought for each.
+   *
+   * adjMat on its own is a SCALE (see matScale below), which is the right
+   * shape while the figure is one number for the whole job. The Paint
+   * Quantity Adjuster turns it into actual tins, and a tin is bought for a
+   * part: a 15 L exterior tin scaled across the interior by surface area
+   * charges the interior for paint it never sees.
+   */
+  adjMatByPart?: Record<string, number>
   contingency: number
   waste: number
   overheadPct: number
@@ -428,6 +438,31 @@ export function priceGroups(
   // short of the quote whenever a job carried any.
   const extraOf = splitCost(p.extraMatTotal, p.extraMatByPart)
 
+  /**
+   * Each part's materials before waste, where a part may name its own.
+   *
+   * A part that names its tins takes that figure outright — it is money
+   * actually spent, so there is no scale to apply to it. The rest share what
+   * is LEFT of adjMat, over a basis re-based to their own raw materials, so
+   * naming the exterior's tins does not quietly move the interior's.
+   *
+   * With nothing named, restScale works out to matScale to the last decimal
+   * and every figure is exactly what it was before any of this existed —
+   * which is the property worth checking rather than trusting.
+   */
+  const ownMat = defs.map(d => p.adjMatByPart?.[d.id])
+  const matSet = ownMat.map(v => v !== undefined && v !== null)
+  const assignedMat = defs.reduce((t, _d, i) => t + (matSet[i] ? n(ownMat[i]) : 0), 0)
+  const restRawMat = defs.reduce((t, _d, i) => t + (matSet[i] ? 0 : rawMat[i]), 0)
+  const restBasis = totalRawMat > 0 ? p.materialsTotal * (restRawMat / totalRawMat) : 0
+  const restScale = restBasis > 0
+    ? Math.max(0, n(p.adjMat) - assignedMat) / restBasis
+    : matScale
+  /** A named part's extras are real money too, so they carry no scale either. */
+  const matBase = (i: number) => matSet[i]
+    ? n(ownMat[i]) + extraOf(i)
+    : (rawMat[i] + extraOf(i)) * restScale
+
   const priced = defs.map((d, i) => {
     const share = shares[i]
     if (!p.adjusted) {
@@ -441,8 +476,10 @@ export function priceGroups(
     const labour = (rawLab[i] * labScale + direct.unattributedLabour * share)
       * (1 + pctOf(i, 'contingency') / 100)
     // Paint and extra materials scale together, because the quote's materials
-    // override covers both; consumables ride in after, before waste.
-    const materials = ((rawMat[i] + extraOf(i)) * matScale + consOf(i))
+    // override covers both; consumables ride in after, before waste. Waste
+    // still applies to a part's own tin figure, because it already does to
+    // the quote's: the whole-job path is (adjMat + cons) x (1 + waste).
+    const materials = (matBase(i) + consOf(i))
       * (1 + pctOf(i, 'waste') / 100)
     // Hire carries overhead but not waste — you do not waste a scaffold.
     const equip = equipOf(i)

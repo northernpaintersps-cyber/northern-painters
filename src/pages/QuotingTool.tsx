@@ -110,7 +110,12 @@ type Equip = { id: string; name: string; cost: number; part?: string }
 type ExtraMat = { id: string; name: string; cost: number; part?: string }
 type Painter = { id: string; name: string; role: string; rate: number }
 const PAINTER_ROLES = ['Standard', 'Lead', 'Subcontractor', 'Custom']
-type PaintRow = { id: string; product: string; litres: number; qty: Record<number, number>; price: Record<number, number> }
+type PaintRow = {
+  id: string; product: string; litres: number
+  qty: Record<number, number>; price: Record<number, number>
+  /** Set by hand when the tins on this row are bought for one part only. */
+  part?: string
+}
 
 /** No tins chosen yet — the shopping is the estimator's to do. */
 const noTins = (): Record<number, number> =>
@@ -669,6 +674,15 @@ export default function QuotingTool() {
     return out
   }
   const equipByPart = useMemo(() => sumByPart(equip), [equip])
+  /**
+   * The tins bought for one part, totalled per part.
+   *
+   * Priced from the same rowTins the Adjuster shows, so the figure the quote
+   * charges a part and the figure on the row cannot disagree.
+   */
+  const paintByPart = useMemo(
+    () => sumByPart(paintRows.map(r => ({ cost: tinTotals(r.qty, r.price).cost, part: r.part }))),
+    [paintRows])
   const extraMatByPart = useMemo(() => sumByPart(extraMats), [extraMats])
 
   const subtotal = labourCost + materials.total + consEffective + equipTotal
@@ -677,6 +691,9 @@ export default function QuotingTool() {
   // ── V16 calcPaintTotal / calcLabourAdj / calcCostAdj ────────
   const rowTins = (r: PaintRow) => tinTotals(r.qty, r.price)
   const paintTotal = paintRows.reduce((s, r) => s + rowTins(r).cost, 0)
+  /** How much of the tin money is on a named part rather than shared. */
+  const paintAssigned = paintRows.reduce(
+    (s, r) => s + (r.part ? rowTins(r).cost : 0), 0)
 
   const laTotalDays = laPrep + laTop + laBufD
   const laTotalHrs = laTotalDays * laHpd + laBufH
@@ -759,6 +776,7 @@ export default function QuotingTool() {
       labourCost, materialsTotal: materials.total,
       adjLab, adjMat, contingency, waste, overheadPct,
       consTotal: consEffective, consByPart,
+      adjMatByPart: paintByPart,
       byPart: pricingByPart,
       extraMatTotal, extraMatByPart,
       equipTotal, equipByPart, travelCost,
@@ -768,7 +786,7 @@ export default function QuotingTool() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [substrates, splitBy, jobType, extraServices, splitParts, byQty, labourByKey,
        matAlloc, materials.total, processes, avgRate, bookWeight, labourCost, painters.length,
-       adjLab, adjMat, contingency, waste, overheadPct, consEffective, consByPart,
+       adjLab, adjMat, contingency, waste, overheadPct, consEffective, consByPart, paintByPart,
        extraMatTotal, extraMatByPart, equipTotal, equipByPart,
        travelCost, estimate, pricingByPart, npByPart])
 
@@ -802,7 +820,12 @@ export default function QuotingTool() {
    * than the parts being bent back to a headline computed from percentages
    * one of them has disowned. A locked price still wins over both.
    */
-  const partPriced = splitting && Object.keys(pricingByPart).length > 0
+  const partPriced = splitting
+    && (Object.keys(pricingByPart).length > 0
+      // Naming a part's tins is a pricing decision like naming its waste: the
+      // parts no longer add up to a headline computed as though the paint were
+      // shared, so the headline follows them instead of bending them back.
+      || Object.keys(paintByPart).length > 0)
   /**
    * The ex-GST total the quote actually charges, for the totals panel.
    *
@@ -3504,6 +3527,8 @@ export default function QuotingTool() {
                     <div className="text-[11px] text-[#666] mb-2.5">
                       Litres are worked out from the painted area, the coats and the product's coverage
                       — spraying is allowed for. What to buy is yours: choose the tin sizes and how many.
+                      {splitting && ' A tin bought for one part only can be put on that part, '
+                        + 'instead of being spread across all of them by surface area.'}
                     </div>
                     {/* Until tins are chosen the materials figure is the paint
                         on the wall at the per-litre trade rate. Said plainly,
@@ -3540,6 +3565,19 @@ export default function QuotingTool() {
                                 title="Clear the tins on this row">
                                 <RotateCcw size={11} /> Clear
                               </button>
+                            )}
+                            {/* Only when there is a split to assign to. An
+                                unsplit quote has one part and the question
+                                does not arise. */}
+                            {splitting && (
+                              <select value={r.part ?? ''} className={`${INP} w-auto max-w-[170px] text-xs py-1`}
+                                onChange={e => patchPaint(r.id, { part: e.target.value || undefined })}
+                                title="Put these tins on one part, or leave them shared">
+                                <option value="">Shared across parts</option>
+                                {shownParts.map(sp => (
+                                  <option key={sp.id} value={sp.id}>All of it on {sp.label}</option>
+                                ))}
+                              </select>
                             )}
                             <button onClick={() => setPaintRows(x => x.filter(y => y.id !== r.id))} className="text-[#c0392b]"><Trash2 size={12} /></button>
                           </div>
@@ -3592,6 +3630,16 @@ export default function QuotingTool() {
                       <div className="flex justify-between items-center mt-2.5 px-3 py-2.5 bg-[#f5f4f0] rounded-lg">
                         <span className="text-xs text-[#666]">
                           {paintTotal > 0 ? 'Total tins ex GST' : 'Total tins ex GST — none chosen'}
+                          {/* What is on a part and what is still shared, because
+                              the difference is what the other parts carry. */}
+                          {paintAssigned > 0 && (
+                            <div className="text-[10.5px] text-[#666] mt-0.5">
+                              {fmtCurrency(paintAssigned)} on named parts
+                              {paintTotal - paintAssigned > 0.005
+                                ? `, ${fmtCurrency(paintTotal - paintAssigned)} shared across the rest`
+                                : ' — all of it'}
+                            </div>
+                          )}
                         </span>
                         <span className="font-bold text-base text-[#2563eb]">{fmtCurrency(paintTotal)}</span>
                       </div>
